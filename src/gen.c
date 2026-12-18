@@ -259,3 +259,255 @@ static Val settle(Val v, Loc loc) {
   if (v.k == V_CONST && v.c.k == CV_NONE) hk_error(loc, "cannot infer a type from nil");
   return v;
 }
+
+/* ---------------------------------------------------------- arithmetic */
+
+static int int_bits(Type *t) { return t->bits; }
+
+static rch_val max_const(Type *t) {
+  int bits = t->bits;
+  int64_t v = t->sign ? (bits == 64 ? INT64_MAX : (((int64_t)1 << (bits - 1)) - 1)) : (bits == 64 ? -1 : (((int64_t)1 << bits) - 1));
+  return iconst(type_ir(t), v);
+}
+
+static rch_val min_const(Type *t) {
+  int bits = t->bits;
+  int64_t v = t->sign ? (bits == 64 ? INT64_MIN : -((int64_t)1 << (bits - 1))) : 0;
+  return iconst(type_ir(t), v);
+}
+
+typedef enum { ARITH_CHECKED, ARITH_WRAP, ARITH_SAT } ArithMode;
+
+static rch_val flag_of(rch_op op, rch_type it, rch_val x, rch_val y) { return rch_v1_ovf(B(), op, it, x, y); }
+
+/* + - * on integers of type t with the requested overflow behaviour. */
+static rch_val int_addsubmul(Tok base, Type *t, rch_val x, rch_val y, ArithMode mode) {
+  rch_type it = type_ir(t);
+  rch_op plain = base == T_PLUS ? RCH_OP_ADD : base == T_MINUS ? RCH_OP_SUB : RCH_OP_MUL;
+  rch_val r = rch_v1_binop(B(), plain, it, x, y);
+  if (mode == ARITH_WRAP) return r;
+  rch_op ov;
+  if (base == T_PLUS) ov = t->sign ? RCH_OP_SADD_OVF : RCH_OP_UADD_OVF;
+  else if (base == T_MINUS) ov = t->sign ? RCH_OP_SSUB_OVF : RCH_OP_USUB_OVF;
+  else ov = t->sign ? RCH_OP_SMUL_OVF : RCH_OP_UMUL_OVF;
+  rch_val f = flag_of(ov, it, x, y);
+  if (mode == ARITH_CHECKED) {
+    trap_if(f, TRAP_OVERFLOW);
+    return r;
+  }
+  /* saturating: pick the bound the exact result overflowed towards */
+  rch_val bound;
+  if (!t->sign) bound = base == T_MINUS ? min_const(t) : max_const(t);
+  else {
+    rch_val zero = iconst(it, 0);
+    rch_val neg;
+    if (base == T_STAR) {
+      rch_val xn = rch_v1_binop(B(), RCH_OP_SLT, it, x, zero);
+      rch_val yn = rch_v1_binop(B(), RCH_OP_SLT, it, y, zero);
+      neg = rch_v1_binop(B(), RCH_OP_XOR, RCH_I8, xn, yn);
+    } else {
+      neg = rch_v1_binop(B(), RCH_OP_SLT, it, x, zero);
+    }
+    bound = rch_v1_select(B(), it, neg, min_const(t), max_const(t));
+  }
+  return rch_v1_select(B(), it, f, bound, r);
+}
+
+static rch_val emit_shift(Tok op, Type *t, rch_val x, Val cnt, Loc loc) {
+  rch_type it = type_ir(t);
+  rch_val c;
+  if (cnt.k == V_CONST) {
+    if (cnt.c.k != CV_INT || cnt.c.i < 0 || cnt.c.i >= t->bits)
+      hk_error(loc, "shift count out of range for %s", type_str(t));
+    c = iconst(it, cnt.c.i);
+  } else {
+    if (!type_is_int(cnt.ty)) hk_error(loc, "shift count must be an integer, not %s", type_str(cnt.ty));
+    rch_type ct = type_ir(cnt.ty);
+    rch_val lim = iconst(ct, t->bits);
+    rch_val ok = rch_v1_binop(B(), RCH_OP_ULT, ct, cnt.v, lim);
+    trap_if(rch_v1_binop(B(), RCH_OP_XOR, RCH_I8, ok, iconst(RCH_I8, 1)), TRAP_SHIFT);
+    c = cnt.v;
+    if (cnt.ty->bits > t->bits) c = rch_v1_conv(B(), RCH_OP_TRUNC, it, c);
+    else if (cnt.ty->bits < t->bits) c = rch_v1_conv(B(), RCH_OP_ZEXT, it, c);
+  }
+  rch_op o = op == T_SHL ? RCH_OP_SHL : t->sign ? RCH_OP_ASHR : RCH_OP_LSHR;
+  return rch_v1_binop(B(), o, it, x, c);
+}
+
+static bool is_cmp(Tok op) {
+  return op == T_EQ || op == T_NE || op == T_LT || op == T_LE || op == T_GT || op == T_GE;
+}
+
+static Val emit_compare(Tok op, Type *t, rch_val x, rch_val y, Loc loc) {
+  rch_type it = type_ir(t);
+  rch_val r;
+  if (t->k == TY_FLOAT) {
+    switch (op) {
+      case T_EQ: r = rch_v1_binop(B(), RCH_OP_FCMP_EQ, it, x, y); break;
+      case T_NE: r = rch_v1_binop(B(), RCH_OP_XOR, RCH_I8, rch_v1_binop(B(), RCH_OP_FCMP_EQ, it, x, y), iconst(RCH_I8, 1)); break;
+      case T_LT: r = rch_v1_binop(B(), RCH_OP_FCMP_LT, it, x, y); break;
+      case T_LE: r = rch_v1_binop(B(), RCH_OP_FCMP_LE, it, x, y); break;
+      case T_GT: r = rch_v1_binop(B(), RCH_OP_FCMP_LT, it, y, x); break;
+      default: r = rch_v1_binop(B(), RCH_OP_FCMP_LE, it, y, x); break;
+    }
+    return v_reg(ty_bool, r);
+  }
+  bool sgn = t->k == TY_INT && t->sign;
+  rch_op lt = sgn ? RCH_OP_SLT : RCH_OP_ULT, le = sgn ? RCH_OP_SLE : RCH_OP_ULE;
+  if ((t->k == TY_BOOL || t->k == TY_PTR || t->k == TY_FN) && op != T_EQ && op != T_NE && t->k != TY_PTR)
+    hk_error(loc, "operator not defined for %s", type_str(t));
+  switch (op) {
+    case T_EQ: r = rch_v1_binop(B(), RCH_OP_EQ, it, x, y); break;
+    case T_NE: r = rch_v1_binop(B(), RCH_OP_NE, it, x, y); break;
+    case T_LT: r = rch_v1_binop(B(), lt, it, x, y); break;
+    case T_LE: r = rch_v1_binop(B(), le, it, x, y); break;
+    case T_GT: r = rch_v1_binop(B(), lt, it, y, x); break;
+    default: r = rch_v1_binop(B(), le, it, y, x); break;
+  }
+  return v_reg(ty_bool, r);
+}
+
+/* Both operands get the same type; untyped constants adopt the other side. */
+static void unify(Val *x, Val *y, Loc loc, const char *ctx) {
+  bool xl = x->k == V_CONST && (is_lit_type(x->ty) || x->ty == ty_nil);
+  bool yl = y->k == V_CONST && (is_lit_type(y->ty) || y->ty == ty_nil);
+  if (xl && yl) return;
+  if (xl) *x = coerce(*x, y->ty, loc, ctx);
+  else if (yl) *y = coerce(*y, x->ty, loc, ctx);
+  else if (x->ty != y->ty) hk_error(loc, "mismatched types %s and %s in %s", type_str(x->ty), type_str(y->ty), ctx);
+}
+
+static ArithMode mode_for(Tok op) {
+  switch (op) {
+    case T_PLUSW: case T_MINUSW: case T_STARW: return ARITH_WRAP;
+    case T_PLUSS: case T_MINUSS: case T_STARS: return ARITH_SAT;
+    default: return opts.checked ? ARITH_CHECKED : ARITH_WRAP;
+  }
+}
+
+static Tok base_op(Tok op) {
+  switch (op) {
+    case T_PLUSW: case T_PLUSS: return T_PLUS;
+    case T_MINUSW: case T_MINUSS: return T_MINUS;
+    case T_STARW: case T_STARS: return T_STAR;
+    default: return op;
+  }
+}
+
+/* Binary operator on two evaluated operands. */
+static Val emit_binary(Tok op, Val x, Val y, Loc loc) {
+  if (op == T_SHL || op == T_SHR) {
+    if (x.k == V_CONST && y.k == V_CONST) {
+      ConstVal r;
+      if (const_binary(loc, op, x.c, y.c, &r)) return v_const(r);
+    }
+    x = settle(x, loc);
+    if (x.ty->k != TY_INT) hk_error(loc, "shift of non-integer %s", type_str(x.ty));
+    return v_reg(x.ty, emit_shift(op, x.ty, reg_of(x, loc), y, loc));
+  }
+  unify(&x, &y, loc, "binary expression");
+  if (x.k == V_CONST && y.k == V_CONST && x.c.k != CV_NONE && y.c.k != CV_NONE) {
+    ConstVal r;
+    if (const_binary(loc, op, x.c, y.c, &r)) return v_const(r);
+    hk_error(loc, "invalid operands to constant expression");
+  }
+  x = settle(x, loc);
+  y = settle(y, loc);
+  Type *t = x.ty;
+  if (t != y.ty) hk_error(loc, "mismatched types %s and %s in binary expression", type_str(t), type_str(y.ty));
+  if (is_cmp(op)) {
+    if (type_is_aggregate(t) || t->k == TY_VOID) hk_error(loc, "cannot compare values of type %s", type_str(t));
+    return emit_compare(op, t, reg_of(x, loc), reg_of(y, loc), loc);
+  }
+  rch_val a = reg_of(x, loc), b = reg_of(y, loc);
+  rch_type it = type_ir(t);
+  if (t->k == TY_FLOAT) {
+    rch_op o;
+    switch (base_op(op)) {
+      case T_PLUS: o = RCH_OP_FADD; break;
+      case T_MINUS: o = RCH_OP_FSUB; break;
+      case T_STAR: o = RCH_OP_FMUL; break;
+      case T_SLASH: o = RCH_OP_FDIV; break;
+      default: hk_error(loc, "operator not defined for %s", type_str(t));
+    }
+    if (op != base_op(op)) hk_error(loc, "wrapping and saturating operators need integers");
+    return v_reg(t, rch_v1_binop(B(), o, it, a, b));
+  }
+  if (t->k == TY_BOOL) hk_error(loc, "operator not defined for bool");
+  if (t->k != TY_INT) hk_error(loc, "operator not defined for %s", type_str(t));
+  switch (base_op(op)) {
+    case T_PLUS: case T_MINUS: case T_STAR:
+      return v_reg(t, int_addsubmul(base_op(op), t, a, b, mode_for(op)));
+    case T_SLASH: case T_PERCENT:
+      if (y.k == V_CONST && y.c.i == 0) hk_error(loc, "division by zero");
+      return v_reg(t, rch_v1_binop(B(), op == T_SLASH ? (t->sign ? RCH_OP_SDIV : RCH_OP_UDIV) : (t->sign ? RCH_OP_SREM : RCH_OP_UREM), it, a, b));
+    case T_AMP: return v_reg(t, rch_v1_binop(B(), RCH_OP_AND, it, a, b));
+    case T_PIPE: return v_reg(t, rch_v1_binop(B(), RCH_OP_OR, it, a, b));
+    case T_CARET: return v_reg(t, rch_v1_binop(B(), RCH_OP_XOR, it, a, b));
+    default: hk_error(loc, "unsupported operator");
+  }
+}
+
+static Val emit_unary(Tok op, Val x, Loc loc) {
+  if (x.k == V_CONST && x.c.k != CV_NONE) {
+    ConstVal r;
+    if (const_unary(loc, op, x.c, &r)) return v_const(r);
+  }
+  x = settle(x, loc);
+  Type *t = x.ty;
+  rch_val a = reg_of(x, loc);
+  switch (op) {
+    case T_MINUS:
+      if (t->k == TY_FLOAT) return v_reg(t, rch_v1_unop(B(), RCH_OP_FNEG, type_ir(t), a));
+      if (t->k != TY_INT || !t->sign) hk_error(loc, "cannot negate %s", type_str(t));
+      return v_reg(t, int_addsubmul(T_MINUS, t, iconst(type_ir(t), 0), a, mode_for(T_MINUS)));
+    case T_BANG:
+      if (t->k != TY_BOOL) hk_error(loc, "'!' needs a bool, not %s", type_str(t));
+      return v_reg(t, rch_v1_binop(B(), RCH_OP_XOR, RCH_I8, a, iconst(RCH_I8, 1)));
+    case T_TILDE:
+      if (t->k != TY_INT) hk_error(loc, "'~' needs an integer, not %s", type_str(t));
+      return v_reg(t, rch_v1_unop(B(), RCH_OP_NOT, type_ir(t), a));
+    default:
+      hk_error(loc, "bad unary operator");
+  }
+}
+
+/* ---------------------------------------------------------------- casts */
+
+static Val emit_cast(Val v, Type *to, Loc loc) {
+  if (v.k == V_CONST && v.c.k != CV_NONE) {
+    ConstVal r;
+    if (const_cast(v.c, to, &r)) return v_const(r);
+  }
+  v = settle(v, loc);
+  Type *from = v.ty;
+  if (from == to) return v;
+  if (v.k == V_CONST && v.c.k == CV_NONE) return coerce(v, to, loc, "cast");
+  rch_val a = reg_of(v, loc);
+  bool fi = from->k == TY_INT || from->k == TY_BOOL, ti = to->k == TY_INT;
+  if (fi && ti) {
+    int fb = from->k == TY_BOOL ? 8 : from->bits;
+    if (to->bits < fb) return v_reg(to, rch_v1_conv(B(), RCH_OP_TRUNC, type_ir(to), a));
+    if (to->bits > fb) return v_reg(to, rch_v1_conv(B(), from->k == TY_INT && from->sign ? RCH_OP_SEXT : RCH_OP_ZEXT, type_ir(to), a));
+    return v_reg(to, a);
+  }
+  if (from->k == TY_INT && to->k == TY_FLOAT)
+    return v_reg(to, rch_v1_conv(B(), from->sign ? RCH_OP_SITOFP : RCH_OP_UITOFP, type_ir(to), a));
+  if (from->k == TY_FLOAT && to->k == TY_INT)
+    return v_reg(to, rch_v1_conv(B(), to->sign ? RCH_OP_FPTOSI : RCH_OP_FPTOUI, type_ir(to), a));
+  if (from->k == TY_FLOAT && to->k == TY_FLOAT) {
+    if (from->bits == to->bits) return v_reg(to, a);
+    return v_reg(to, rch_v1_conv(B(), to->bits > from->bits ? RCH_OP_FPEXT : RCH_OP_FPTRUNC, type_ir(to), a));
+  }
+  bool fp = from->k == TY_PTR || from->k == TY_FN, tp = to->k == TY_PTR || to->k == TY_FN;
+  if (fp && tp) return v_reg(to, a);
+  if (fp && ti) {
+    if (to->bits != 64) hk_error(loc, "pointers convert only to 64-bit integers");
+    return v_reg(to, rch_v1_conv(B(), RCH_OP_PTRTOINT, RCH_I64, a));
+  }
+  if (from->k == TY_INT && tp) {
+    if (from->bits != 64) hk_error(loc, "only 64-bit integers convert to pointers");
+    return v_reg(to, rch_v1_conv(B(), RCH_OP_INTTOPTR, RCH_PTR, a));
+  }
+  hk_error(loc, "cannot convert %s to %s", type_str(from), type_str(to));
+}
