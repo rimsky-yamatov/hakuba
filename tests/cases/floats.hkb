@@ -1,0 +1,22 @@
+// out: 3
+// out: 7
+// out: 2
+// out: 1
+// out: 5
+// out: 0
+import "std/io"
+
+fn hyp(a: f64, b: f64) -> f64 { return sqrt(a * a + b * b) }
+
+fn main() {
+    io.println_int(hyp(3.0, 4.0) as i64 - 2)
+    var x: f32 = 1.5
+    y := x * 2.0 + 4.0
+    io.println_int(y as i64)
+    io.println_int(floor(2.9) as i64)
+    io.println_int((1.0 < 2.0) as i64)
+    var n: i64 = 5
+    io.println_int((n as f64 * 1.0) as i64)
+    nan := 0.0 / 0.0
+    io.println_int((nan == nan) as i64)
+}
