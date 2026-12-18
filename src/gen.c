@@ -758,3 +758,362 @@ static rch_val gen_addr(Expr *e, Type **ty, bool for_write) {
   }
   hk_error(e->loc, "cannot take the address of this expression");
 }
+
+/* ----------------------------------------------------------------- calls */
+
+static rch_sig ir_sig(Type *ft, Loc loc) {
+  rch_type ps[64];
+  size_t n = 0;
+  bool sret = type_is_aggregate(ft->ret);
+  if (sret) ps[n++] = RCH_PTR;
+  if (ft->nparams + 1 >= 64) hk_error(loc, "too many parameters");
+  for (int i = 0; i < ft->nparams; i++) ps[n++] = type_is_aggregate(ft->params[i]) ? RCH_PTR : type_ir(ft->params[i]);
+  rch_type ret = sret ? RCH_VOID : type_ir(ft->ret);
+  if (ft->variadic) return rch_v1_sig_new_va(M, ret, ps, n, n);
+  return rch_v1_sig_new(M, ret, ps, n);
+}
+
+static void store_val(Type *t, rch_val addr, Val v, Loc loc) {
+  if (type_is_aggregate(t)) {
+    if (v.k != V_MEM) hk_error(loc, "cannot store this value into %s", type_str(t));
+    copy_mem(addr, v.v, t->size);
+  } else {
+    store_scalar(t, addr, reg_of(v, loc));
+  }
+}
+
+static Val gen_builtin(Expr *e, const char *name, bool *handled) {
+  *handled = true;
+  ExprVec *a = &e->args;
+  Loc loc = e->loc;
+  if (!strcmp(name, "len")) {
+    if (a->n != 1) hk_error(loc, "len takes one argument");
+    Type *t;
+    Expr *x = a->p[0];
+    if (x->k == E_STR) return v_const(const_of_int((int64_t)x->slen, ty_ilit));
+    Val v = gen_expr(x);
+    t = v.ty;
+    if (t->k == TY_ARRAY) return v_const(const_of_int(t->len, ty_ilit));
+    if (t->k == TY_SLICE) return v_reg(ty_i64, load_scalar(ty_i64, ptr_off(v.v, 8)));
+    hk_error(loc, "len needs a slice or an array, not %s", type_str(t));
+  }
+  if (!strcmp(name, "trap") || !strcmp(name, "unreachable")) {
+    if (a->n != 0) hk_error(loc, "%s takes no arguments", name);
+    rch_builder *b = B();
+    if (!strcmp(name, "trap")) rch_v1_trap(b, TRAP_PANIC);
+    else rch_v1_trap(b, TRAP_UNREACHABLE);
+    F.term = true;
+    return v_none();
+  }
+  static const struct { const char *n; rch_op op; } fmath[] = {
+    {"sqrt", RCH_OP_FSQRT}, {"fabs", RCH_OP_FABS}, {"floor", RCH_OP_FFLOOR},
+    {"ceil", RCH_OP_FCEIL}, {"trunc", RCH_OP_FTRUNC}, {"round", RCH_OP_FNEAREST},
+  };
+  for (size_t i = 0; i < sizeof fmath / sizeof *fmath; i++) {
+    if (strcmp(name, fmath[i].n)) continue;
+    if (a->n != 1) hk_error(loc, "%s takes one argument", name);
+    Val v = settle(gen_expr(a->p[0]), loc);
+    if (v.ty->k != TY_FLOAT) hk_error(loc, "%s needs a float, not %s", name, type_str(v.ty));
+    return v_reg(v.ty, rch_v1_unop(B(), fmath[i].op, type_ir(v.ty), reg_of(v, loc)));
+  }
+  static const struct { const char *n; rch_op op; } bits[] = {
+    {"popcount", RCH_OP_CTPOP}, {"clz", RCH_OP_CLZ}, {"ctz", RCH_OP_CTZ}, {"bswap", RCH_OP_BSWAP},
+  };
+  for (size_t i = 0; i < sizeof bits / sizeof *bits; i++) {
+    if (strcmp(name, bits[i].n)) continue;
+    if (a->n != 1) hk_error(loc, "%s takes one argument", name);
+    Val v = settle(gen_expr(a->p[0]), loc);
+    if (v.ty->k != TY_INT) hk_error(loc, "%s needs an integer, not %s", name, type_str(v.ty));
+    return v_reg(v.ty, rch_v1_unop(B(), bits[i].op, type_ir(v.ty), reg_of(v, loc)));
+  }
+  *handled = false;
+  return v_none();
+}
+
+static Val promote_vararg(Val v, Loc loc) {
+  v = settle(v, loc);
+  if (type_is_aggregate(v.ty)) hk_error(loc, "aggregates cannot be passed to variadic parameters");
+  if (v.ty->k == TY_FLOAT && v.ty->bits == 32) return emit_cast(v, ty_f64, loc);
+  if (v.ty->k == TY_BOOL) return emit_cast(v, ty_i32, loc);
+  if (v.ty->k == TY_INT && v.ty->bits < 32) return emit_cast(v, v.ty->sign ? ty_i32 : ty_u32, loc);
+  return v;
+}
+
+static Val gen_call(Expr *e) {
+  Loc loc = e->loc;
+  Expr *callee = e->x;
+  Sym *target = NULL;
+  Val fnval = {0};
+  Type *ft;
+  if (callee->k == E_IDENT && !find_local(callee->name)) {
+    Sym *s = lookup_sym(CM, callee->name);
+    if (s && s->k == SYM_FN) target = s;
+    else if (!s) {
+      bool handled;
+      Val r = gen_builtin(e, callee->name, &handled);
+      if (handled) return r;
+      hk_error(callee->loc, "undefined function '%s'", callee->name);
+    }
+  } else if (callee->k == E_FIELD) {
+    Sym *s = module_sym(callee->x, callee->name);
+    if (s && s->k == SYM_FN) target = s;
+  }
+  if (target) ft = sym_type(target);
+  else {
+    fnval = gen_expr(callee);
+    if (fnval.ty->k != TY_FN) hk_error(callee->loc, "cannot call a value of type %s", type_str(fnval.ty));
+    ft = fnval.ty;
+  }
+  if (target && target->decl->is_extern) {
+    for (int i = 0; i < ft->nparams; i++)
+      if (type_is_aggregate(ft->params[i])) hk_error(loc, "extern function '%s' cannot take aggregates by value", target->name);
+    if (type_is_aggregate(ft->ret)) hk_error(loc, "extern function '%s' cannot return an aggregate", target->name);
+  }
+  if (e->args.n < ft->nparams || (!ft->variadic && e->args.n > ft->nparams))
+    hk_error(loc, "wrong number of arguments: expected %d, got %d", ft->nparams, e->args.n);
+  rch_val args[80];
+  size_t n = 0;
+  Val result = v_none();
+  rch_val sret_addr = 0;
+  if (type_is_aggregate(ft->ret)) {
+    sret_addr = temp_addr(ft->ret);
+    args[n++] = sret_addr;
+  }
+  for (int i = 0; i < e->args.n; i++) {
+    if (n >= 78) hk_error(loc, "too many arguments");
+    Expr *ae = e->args.p[i];
+    Val v = gen_expr(ae);
+    if (i < ft->nparams) {
+      Type *pt = ft->params[i];
+      v = coerce(v, pt, ae->loc, "argument");
+      if (type_is_aggregate(pt)) {
+        rch_val tmp = temp_addr(pt); /* the callee owns its copy */
+        copy_mem(tmp, v.v, pt->size);
+        args[n++] = tmp;
+      } else {
+        args[n++] = reg_of(v, ae->loc);
+      }
+    } else {
+      v = promote_vararg(v, ae->loc);
+      args[n++] = reg_of(v, ae->loc);
+    }
+  }
+  rch_val r;
+  if (target) r = rch_v1_call(B(), target->idx, args, n);
+  else r = rch_v1_call_indirect(B(), reg_of(fnval, loc), ir_sig(ft, loc), args, n);
+  if (type_is_aggregate(ft->ret)) return v_mem(ft->ret, sret_addr);
+  if (ft->ret == ty_void) return v_none();
+  return v_reg(ft->ret, r);
+}
+
+/* --------------------------------------------------------- literals etc. */
+
+static Val gen_structlit(Expr *e) {
+  Type *t = complete(resolve_type(CM, e->type));
+  if (t->k != TY_STRUCT) hk_error(e->loc, "%s is not a struct type", type_str(t));
+  rch_val a = temp_addr(t);
+  zero_mem(a, t->size);
+  bool *seen = xcalloc((size_t)(t->nfields + 1));
+  for (int i = 0; i < e->fields.n; i++) {
+    FieldInit *fi = &e->fields.p[i];
+    SField *f = struct_field(t, fi->name);
+    if (!f) hk_error(fi->loc, "struct '%s' has no field '%s'", t->name, fi->name);
+    int idx = (int)(f - t->fields);
+    if (seen[idx]) hk_error(fi->loc, "field '%s' is initialised twice", fi->name);
+    seen[idx] = true;
+    Val v = coerce(gen_expr(fi->value), f->ty, fi->loc, "struct literal");
+    store_val(f->ty, ptr_off(a, f->off), v, fi->loc);
+  }
+  return v_mem(t, a);
+}
+
+static Val gen_arraylit(Expr *e) {
+  Type *t = resolve_type(CM, e->type);
+  Type *elem = complete(t->elem);
+  int64_t n = e->args.n;
+  Type *arr = t->k == TY_ARRAY ? t : type_array(elem, n);
+  if (t->k == TY_ARRAY && n > t->len) hk_error(e->loc, "too many elements in %s literal", type_str(t));
+  rch_val a = temp_addr(arr);
+  if (n < arr->len) zero_mem(a, arr->size);
+  for (int i = 0; i < e->args.n; i++) {
+    Val v = coerce(gen_expr(e->args.p[i]), elem, e->args.p[i]->loc, "array literal");
+    store_val(elem, ptr_off(a, elem->size * i), v, e->args.p[i]->loc);
+  }
+  if (t->k == TY_ARRAY) return v_mem(t, a);
+  rch_val s = temp_addr(t);
+  store_scalar(type_ptr(elem), s, a);
+  store_scalar(ty_i64, ptr_off(s, 8), iconst(RCH_I64, n));
+  return v_mem(t, s);
+}
+
+static Val gen_string(Expr *e) {
+  Type *st = type_slice(ty_u8);
+  uint32_t g = string_global(e->str, e->slen);
+  rch_val a = temp_addr(st);
+  store_scalar(type_ptr(ty_u8), a, rch_v1_globaladdr(B(), rch_v1_sym_global(g)));
+  store_scalar(ty_i64, ptr_off(a, 8), iconst(RCH_I64, (int64_t)e->slen));
+  return v_mem(st, a);
+}
+
+static Val gen_slice_expr(Expr *e) {
+  Type *ot;
+  rch_val data, len;
+  Type *et;
+  bool lv = e->x->k == E_IDENT || e->x->k == E_FIELD || e->x->k == E_INDEX || (e->x->k == E_UNARY && e->x->op == T_STAR);
+  rch_val base;
+  Type *bt;
+  if (lv) {
+    base = gen_addr(e->x, &bt, false);
+  } else {
+    Val bv = gen_expr(e->x);
+    if (bv.k != V_MEM) hk_error(e->loc, "cannot slice %s", type_str(bv.ty));
+    bt = bv.ty;
+    base = bv.v;
+  }
+  (void)ot;
+  if (bt->k == TY_ARRAY) { data = base; len = iconst(RCH_I64, bt->len); et = bt->elem; }
+  else if (bt->k == TY_SLICE) {
+    data = load_scalar(type_ptr(bt->elem), base);
+    len = load_scalar(ty_i64, ptr_off(base, 8));
+    et = bt->elem;
+  } else hk_error(e->loc, "cannot slice %s", type_str(bt));
+  complete(et);
+  rch_val lo = iconst(RCH_I64, 0), hi = len;
+  if (e->y) {
+    Val v = coerce(gen_expr(e->y), ty_i64, e->y->loc, "slice bound");
+    lo = reg_of(v, e->y->loc);
+  }
+  if (e->z) {
+    Val v = coerce(gen_expr(e->z), ty_i64, e->z->loc, "slice bound");
+    hi = reg_of(v, e->z->loc);
+  }
+  if (opts.bounds) {
+    rch_val ok1 = rch_v1_binop(B(), RCH_OP_ULE, RCH_I64, lo, hi);
+    rch_val ok2 = rch_v1_binop(B(), RCH_OP_ULE, RCH_I64, hi, len);
+    rch_val ok = rch_v1_binop(B(), RCH_OP_AND, RCH_I8, ok1, ok2);
+    trap_if(rch_v1_binop(B(), RCH_OP_XOR, RCH_I8, ok, iconst(RCH_I8, 1)), TRAP_BOUNDS);
+  }
+  Type *st = type_slice(et);
+  rch_val off = et->size == 1 ? lo : rch_v1_binop(B(), RCH_OP_MUL, RCH_I64, lo, iconst(RCH_I64, et->size));
+  rch_val s = temp_addr(st);
+  store_scalar(type_ptr(et), s, rch_v1_ptradd(B(), data, off));
+  store_scalar(ty_i64, ptr_off(s, 8), rch_v1_binop(B(), RCH_OP_SUB, RCH_I64, hi, lo));
+  return v_mem(st, s);
+}
+
+static Val gen_logic(Expr *e) {
+  Val x = coerce(gen_expr(e->x), ty_bool, e->x->loc, "logical expression");
+  rch_type i8 = RCH_I8;
+  Blk *rhs = blk_new(0, NULL), *join = blk_new(1, &i8);
+  rch_val xv = reg_of(x, e->x->loc);
+  rch_builder *b = B();
+  rhs->refs++;
+  join->refs++;
+  if (e->op == T_ANDAND) rch_v1_brif(b, xv, rhs->b, NULL, 0, join->b, &xv, 1);
+  else rch_v1_brif(b, xv, join->b, &xv, 1, rhs->b, NULL, 0);
+  F.term = true;
+  blk_start(rhs);
+  Val y = coerce(gen_expr(e->y), ty_bool, e->y->loc, "logical expression");
+  rch_val yv = reg_of(y, e->y->loc);
+  br(join, &yv, 1);
+  blk_start(join);
+  return v_reg(ty_bool, rch_v1_block_arg(join->b, 0));
+}
+
+static Val gen_ptr_arith(Tok op, Val p, Val n, Loc loc) {
+  Type *et = p.ty->elem;
+  int64_t sz = et == ty_void ? 1 : complete(et)->size;
+  n = settle(n, loc);
+  if (n.ty->k != TY_INT) hk_error(loc, "pointer arithmetic needs an integer offset");
+  rch_val off = reg_of(n, loc);
+  if (n.ty->bits < 64) off = rch_v1_conv(B(), n.ty->sign ? RCH_OP_SEXT : RCH_OP_ZEXT, RCH_I64, off);
+  if (sz != 1) off = rch_v1_binop(B(), RCH_OP_MUL, RCH_I64, off, iconst(RCH_I64, sz));
+  if (op == T_MINUS) off = rch_v1_unop(B(), RCH_OP_NEG, RCH_I64, off);
+  return v_reg(p.ty, rch_v1_ptradd(B(), reg_of(p, loc), off));
+}
+
+static Val gen_expr(Expr *e) {
+  switch (e->k) {
+    case E_INT: {
+      ConstVal c = const_of_int((int64_t)e->ival, ty_ilit);
+      c.big = e->ival > (uint64_t)INT64_MAX;
+      return v_const(c);
+    }
+    case E_CHAR:
+      return v_const(const_of_int((int64_t)e->ival, ty_ilit));
+    case E_FLOAT:
+      return v_const((ConstVal){CV_FLOAT, 0, e->fval, ty_flit, false});
+    case E_BOOL:
+      return v_const((ConstVal){CV_BOOL, (int64_t)e->ival, 0, ty_bool, false});
+    case E_NIL:
+      return v_nil();
+    case E_STR:
+      return gen_string(e);
+    case E_IDENT:
+      return gen_ident(e);
+    case E_SIZEOF: case E_ALIGNOF: {
+      Type *t = complete(resolve_type(CM, e->type));
+      return v_const(const_of_int(e->k == E_SIZEOF ? t->size : t->align, ty_ilit));
+    }
+    case E_STRUCTLIT:
+      return gen_structlit(e);
+    case E_ARRAYLIT:
+      return gen_arraylit(e);
+    case E_CALL:
+      return gen_call(e);
+    case E_SLICE:
+      return gen_slice_expr(e);
+    case E_CAST: {
+      Type *to = complete(resolve_type(CM, e->type));
+      return emit_cast(gen_expr(e->x), to, e->loc);
+    }
+    case E_FIELD: {
+      Val ev;
+      if (enum_member(e, &ev)) return ev;
+      Sym *ms = module_sym(e->x, e->name);
+      if (ms && ms->k != SYM_GLOBAL) return sym_value(ms, e->loc);
+      Type *t;
+      rch_val a = gen_addr(e, &t, false);
+      return load_from(t, a);
+    }
+    case E_INDEX: {
+      Type *t;
+      rch_val a = gen_addr(e, &t, false);
+      return load_from(t, a);
+    }
+    case E_UNARY:
+      if (e->op == T_STAR) {
+        Type *t;
+        rch_val a = gen_addr(e, &t, false);
+        return load_from(t, a);
+      }
+      if (e->op == T_AMP) {
+        Type *t;
+        rch_val a;
+        if (e->x->k == E_STRUCTLIT || e->x->k == E_ARRAYLIT) {
+          Val v = gen_expr(e->x);
+          t = v.ty;
+          a = v.v;
+        } else {
+          a = gen_addr(e->x, &t, true);
+        }
+        return v_reg(type_ptr(t), a);
+      }
+      return emit_unary(e->op, gen_expr(e->x), e->loc);
+    case E_BINARY: {
+      if (e->op == T_ANDAND || e->op == T_OROR) return gen_logic(e);
+      Val x = gen_expr(e->x);
+      Val y = gen_expr(e->y);
+      if (x.ty->k == TY_PTR && (e->op == T_PLUS || e->op == T_MINUS) && y.ty->k != TY_PTR && y.ty->k != TY_NIL)
+        return gen_ptr_arith(e->op, x, y, e->loc);
+      if (x.ty->k == TY_PTR && y.ty->k == TY_PTR && e->op == T_MINUS && x.ty == y.ty) {
+        int64_t sz = x.ty->elem == ty_void ? 1 : complete(x.ty->elem)->size;
+        rch_val d = rch_v1_binop(B(), RCH_OP_SUB, RCH_I64, rch_v1_conv(B(), RCH_OP_PTRTOINT, RCH_I64, x.v), rch_v1_conv(B(), RCH_OP_PTRTOINT, RCH_I64, y.v));
+        if (sz != 1) d = rch_v1_binop(B(), RCH_OP_SDIV, RCH_I64, d, iconst(RCH_I64, sz));
+        return v_reg(ty_i64, d);
+      }
+      return emit_binary(e->op, x, y, e->loc);
+    }
+  }
+  hk_error(e->loc, "unsupported expression");
+}
