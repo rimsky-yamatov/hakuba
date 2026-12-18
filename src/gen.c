@@ -22,7 +22,9 @@ typedef struct Local {
   const char *name;
   Type *ty;
   uint32_t slot;
-  rch_val ptr;   /* by_ptr: aggregate parameter living in the caller's memory */
+  /* by_ptr: aggregate parameter living in the caller's memory; `slot` then
+   * holds the pointer, because entry block arguments are only usable inside
+   * the entry block */
   bool by_ptr;
   bool is_let;
   bool is_const;
@@ -45,7 +47,7 @@ static struct Fn {
   Type *ret;
   Sym *sym;
   bool has_sret, main_void;
-  rch_val sret;
+  uint32_t sret_slot;
   Local *locals;
   int nlocals, caplocals;
   Scope scopes[128];
@@ -573,10 +575,14 @@ static Val sym_value(Sym *s, Loc loc) {
   }
 }
 
+static rch_val local_addr(Local *l) {
+  rch_val a = rch_v1_slotaddr(B(), l->slot);
+  return l->by_ptr ? load_scalar(type_ptr(l->ty), a) : a;
+}
+
 static Val local_value(Local *l) {
   if (l->is_const) return v_const(l->cv);
-  rch_val a = l->by_ptr ? l->ptr : rch_v1_slotaddr(B(), l->slot);
-  return load_from(l->ty, a);
+  return load_from(l->ty, local_addr(l));
 }
 
 static Val gen_ident(Expr *e) {
@@ -659,7 +665,7 @@ static rch_val gen_addr(Expr *e, Type **ty, bool for_write) {
         if (l->is_const) hk_error(e->loc, "cannot take the address of constant '%s'", e->name);
         if (for_write) check_mutable(e);
         *ty = l->ty;
-        return l->by_ptr ? l->ptr : rch_v1_slotaddr(B(), l->slot);
+        return local_addr(l);
       }
       Sym *s = lookup_sym(CM, e->name);
       if (s && s->k == SYM_GLOBAL) {
@@ -1291,7 +1297,7 @@ static void gen_return(Stmt *s) {
   if (!s->e) hk_error(s->loc, "missing return value");
   Val v = coerce(gen_expr(s->e), F.ret, s->e->loc, "return");
   if (type_is_aggregate(F.ret)) {
-    copy_mem(F.sret, v.v, F.ret->size);
+    copy_mem(load_scalar(type_ptr(F.ret), rch_v1_slotaddr(B(), F.sret_slot)), v.v, F.ret->size);
     emit_defers(0);
     rch_v1_ret(B(), RCH_NOVAL);
   } else {
@@ -1419,7 +1425,10 @@ static void gen_function(Sym *s) {
   blk_start(entry);
   scope_push();
   size_t ai = 0;
-  if (F.has_sret) F.sret = rch_v1_block_arg(entry->b, (size_t)ai++);
+  if (F.has_sret) {
+    F.sret_slot = rch_v1_func_slot_new(F.f, 8, 8);
+    store_scalar(type_ptr(ty_u8), rch_v1_slotaddr(B(), F.sret_slot), rch_v1_block_arg(entry->b, ai++));
+  }
   for (int i = 0; i < ft->nparams; i++) {
     Param *p = &d->params.p[i];
     Type *t = ft->params[i];
@@ -1427,7 +1436,8 @@ static void gen_function(Sym *s) {
     rch_val arg = rch_v1_block_arg(entry->b, ai++);
     if (type_is_aggregate(t)) {
       l->by_ptr = true;
-      l->ptr = arg;
+      l->slot = rch_v1_func_slot_new(F.f, 8, 8);
+      store_scalar(type_ptr(t), rch_v1_slotaddr(B(), l->slot), arg);
     } else {
       l->slot = new_slot(t);
       store_scalar(t, rch_v1_slotaddr(B(), l->slot), arg);
