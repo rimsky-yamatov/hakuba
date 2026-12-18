@@ -1,0 +1,6 @@
+// out: Hello, Hakuba!
+import "std/io"
+
+fn main() {
+    io.println("Hello, Hakuba!")
+}
