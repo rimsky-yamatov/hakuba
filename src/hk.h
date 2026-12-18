@@ -244,4 +244,66 @@ bool type_is_aggregate(Type *t); /* lives in memory: struct, array, slice */
 rch_type type_ir(Type *t);       /* IR type of a scalar */
 SField *struct_field(Type *t, const char *name);
 
+/* ------------------------------------------------ modules and symbols */
+
+typedef struct MapEnt { const char *k; void *v; } MapEnt;
+typedef struct Map { MapEnt *e; int cap, n; } Map;
+void *map_get(Map *m, const char *k);
+void map_put(Map *m, const char *k, void *v);
+
+typedef struct ConstVal {
+  enum { CV_NONE, CV_INT, CV_FLOAT, CV_BOOL } k;
+  int64_t i;
+  double f;
+  Type *ty; /* ty_ilit / ty_flit when untyped */
+} ConstVal;
+
+typedef enum { SYM_FN, SYM_TYPE, SYM_CONST, SYM_GLOBAL, SYM_MODULE } SymKind;
+
+typedef struct Sym {
+  SymKind k;
+  const char *name;
+  Decl *decl;
+  struct Mod *mod;       /* owning module (SYM_MODULE: the imported module) */
+  Type *ty;              /* type / function type / variable type */
+  int state;             /* 0 = new, 1 = resolving, 2 = done */
+  ConstVal cv;           /* SYM_CONST */
+  Map members;           /* SYM_TYPE of an enum: member name -> Sym (consts) */
+  uint32_t idx;          /* SYM_FN: function index; SYM_GLOBAL: global index */
+  bool has_idx;
+  const char *ir_name;   /* mangled symbol name */
+} Sym;
+
+typedef struct Mod {
+  const char *name;
+  const char *key;       /* unique load key (path or std/<name>) */
+  Unit *u;
+  Map syms;              /* top-level names */
+  Map imports;           /* local import name -> Sym(SYM_MODULE) */
+  bool root;
+} Mod;
+
+typedef struct ModVec { Mod **p; int n, cap; } ModVec;
+
+/* Compiler options. */
+typedef struct Options {
+  bool checked;       /* trap on integer overflow */
+  bool bounds;        /* bounds-check indexing */
+  const char *std_dir; /* read std/*.hkb from here instead of the embedded copy */
+} Options;
+extern Options opts;
+
+/* Standard library sources embedded at build time (std_data.c). */
+typedef struct StdSource { const char *name; const char *src; } StdSource;
+extern const StdSource std_sources[];
+
+/* Loads `file` and everything it imports; modules come back in dependency order. */
+Mod *load_program(const char *file, ModVec *order);
+Type *complete(Type *t);
+Type *resolve_type(Mod *m, TypeExpr *te);
+bool const_eval(Mod *m, Expr *e, ConstVal *out);
+Sym *lookup_sym(Mod *m, const char *name);
+Type *sym_type(Sym *s);
+void declare_module(Mod *m);
+
 #endif /* HK_H */
