@@ -20,3 +20,36 @@ fn println(s: []u8) {
 fn exit(code: i64) {
     rt_exit(code)
 }
+
+// Writes an unsigned number in decimal.
+fn print_uint(v: u64) {
+    var buf: [24]u8
+    var i: i64 = 24
+    var u = v
+    for {
+        i -= 1
+        buf[i] = (u % 10) as u8 + '0'
+        u /= 10
+        if u == 0 { break }
+    }
+    write(1, buf[i:24])
+}
+
+// Writes a signed number in decimal.
+fn print_int(v: i64) {
+    if v < 0 {
+        print("-")
+        print_uint(0 -% (v as u64))
+        return
+    }
+    print_uint(v as u64)
+}
+
+fn println_int(v: i64) {
+    print_int(v)
+    print("\n")
+}
+
+fn print_bool(b: bool) {
+    if b { print("true") } else { print("false") }
+}
