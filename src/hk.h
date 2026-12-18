@@ -256,6 +256,7 @@ typedef struct ConstVal {
   int64_t i;
   double f;
   Type *ty; /* ty_ilit / ty_flit when untyped */
+  bool big; /* integer above INT64_MAX (bits held in i) */
 } ConstVal;
 
 typedef enum { SYM_FN, SYM_TYPE, SYM_CONST, SYM_GLOBAL, SYM_MODULE } SymKind;
