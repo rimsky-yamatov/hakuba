@@ -172,9 +172,16 @@ static Type *default_type(Type *t) { return t == ty_ilit ? ty_i64 : t == ty_flit
 
 static unsigned align_of(Type *t) { return (unsigned)(t->align ? t->align : 1); }
 
-static rch_val load_scalar(Type *t, rch_val addr) { return rch_v1_load(B(), type_ir(t), addr, align_of(t)); }
+/* Load and store take the alignment as a power-of-two exponent. */
+static unsigned align_log2(Type *t) {
+  unsigned a = align_of(t), n = 0;
+  while ((1u << n) < a) n++;
+  return n;
+}
 
-static void store_scalar(Type *t, rch_val addr, rch_val v) { rch_v1_store(B(), type_ir(t), addr, v, align_of(t)); }
+static rch_val load_scalar(Type *t, rch_val addr) { return rch_v1_load(B(), type_ir(t), addr, align_log2(t)); }
+
+static void store_scalar(Type *t, rch_val addr, rch_val v) { rch_v1_store(B(), type_ir(t), addr, v, align_log2(t)); }
 
 static rch_val ptr_off(rch_val p, int64_t off) {
   if (!off) return p;
@@ -261,8 +268,6 @@ static Val settle(Val v, Loc loc) {
 }
 
 /* ---------------------------------------------------------- arithmetic */
-
-static int int_bits(Type *t) { return t->bits; }
 
 static rch_val max_const(Type *t) {
   int bits = t->bits;
@@ -873,7 +878,6 @@ static Val gen_call(Expr *e) {
     hk_error(loc, "wrong number of arguments: expected %d, got %d", ft->nparams, e->args.n);
   rch_val args[80];
   size_t n = 0;
-  Val result = v_none();
   rch_val sret_addr = 0;
   if (type_is_aggregate(ft->ret)) {
     sret_addr = temp_addr(ft->ret);
