@@ -16,6 +16,9 @@ OBJ     := $(patsubst src/%.c,$(B)/%.o,$(SRC)) $(B)/std_data.o
 .PHONY: all clean check
 all: $(B)/hakuba
 
+check: $(B)/hakuba
+	HK=$(B)/hakuba tests/run.sh
+
 $(RCH)/build/libraicho.a:
 	$(MAKE) -C $(RCH) build/libraicho.a
 
