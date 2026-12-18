@@ -1,0 +1,6 @@
+[submodule "third_party/raicho"]
+	path = third_party/raicho
+	url = https://github.com/raicho-ir/raicho.git
+[submodule "third_party/rcc"]
+	path = third_party/rcc
+	url = https://github.com/raicho-ir/rcc.git
