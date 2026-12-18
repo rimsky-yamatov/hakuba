@@ -1,0 +1,26 @@
+// out: 7
+// out: 8
+// out: 30
+// out: 1
+import "std/io"
+
+fn swap(a: *i64, b: *i64) {
+    t := *a
+    *a = *b
+    *b = t
+}
+
+fn main() {
+    var x: i64 = 7
+    p := &x
+    io.println_int(*p)
+    *p += 1
+    io.println_int(x)
+    var arr = [3]i64{10, 20, 30}
+    q := &arr[0]
+    io.println_int(*(q + 2))
+    var a: i64 = 1
+    var b: i64 = 2
+    swap(&a, &b)
+    io.println_int(b)
+}
