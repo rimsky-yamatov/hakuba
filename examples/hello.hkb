@@ -1,20 +1,6 @@
 // Hello, world.
 import "std/io"
 
-struct Vec { x, y: f64 }
-
-fn dot(a: Vec, b: Vec) -> f64 {
-    return a.x * b.x + a.y * b.y
-}
-
-fn main() -> i32 {
-    var v = Vec{ x: 1.0, y: 2.0 }
-    let r = dot(v, v)
-    for i := 0; i < 3; i += 1 {
-        if r > 4.0 && i != 1 { continue }
-    }
-    switch r as i64 {
-    case 1, 2: return 1
-    default: return 0
-    }
+fn main() {
+    io.println("Hello, Hakuba!")
 }
