@@ -1,0 +1,20 @@
+// out: 44
+// out: -1
+// out: 255
+// out: 3
+// out: 65
+// out: 1
+import "std/io"
+
+fn main() {
+    var big: i64 = 300
+    io.println_int(big as u8 as i64)
+    io.println_int(255 as u8 as i8 as i64)
+    var n: i8 = -1
+    io.println_int(n as u8 as i64)
+    f := 3.99
+    io.println_int(f as i64)
+    io.println_int('A' as i64)
+    var p: *i64 = nil
+    io.println_int((p == nil) as i64)
+}
