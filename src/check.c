@@ -281,3 +281,273 @@ Type *complete(Type *t) {
   t->len = 0;
   return t;
 }
+
+/* -------------------------------------------------------------- constants */
+
+static ConstVal cv_int(int64_t i, Type *t) { return (ConstVal){CV_INT, i, 0, t, false}; }
+static ConstVal cv_flt(double f, Type *t) { return (ConstVal){CV_FLOAT, 0, f, t, false}; }
+
+/* Wraps an integer constant to the width of a typed integer type. */
+static ConstVal cv_wrap(ConstVal v, Type *t) {
+  if (t->k != TY_INT || t->bits == 64) return v;
+  uint64_t mask = ((uint64_t)1 << t->bits) - 1;
+  uint64_t u = (uint64_t)v.i & mask;
+  if (t->sign && (u >> (t->bits - 1))) u |= ~mask;
+  v.i = (int64_t)u;
+  return v;
+}
+
+static bool is_lit(Type *t) { return t == ty_ilit || t == ty_flit; }
+
+static bool const_binary(Loc loc, Tok op, ConstVal a, ConstVal b, ConstVal *out) {
+  if (a.k == CV_BOOL && b.k == CV_BOOL) {
+    switch (op) {
+      case T_ANDAND: *out = (ConstVal){CV_BOOL, a.i && b.i, 0, ty_bool, false}; return true;
+      case T_OROR: *out = (ConstVal){CV_BOOL, a.i || b.i, 0, ty_bool, false}; return true;
+      case T_EQ: *out = (ConstVal){CV_BOOL, a.i == b.i, 0, ty_bool, false}; return true;
+      case T_NE: *out = (ConstVal){CV_BOOL, a.i != b.i, 0, ty_bool, false}; return true;
+      default: return false;
+    }
+  }
+  if (a.k == CV_BOOL || b.k == CV_BOOL) return false;
+  Type *rt = !is_lit(a.ty) ? a.ty : !is_lit(b.ty) ? b.ty : (a.k == CV_FLOAT || b.k == CV_FLOAT) ? ty_flit : ty_ilit;
+  if (!is_lit(a.ty) && !is_lit(b.ty) && a.ty != b.ty) hk_error(loc, "mismatched types %s and %s in constant expression", type_str(a.ty), type_str(b.ty));
+  if (a.k == CV_FLOAT || b.k == CV_FLOAT || rt->k == TY_FLOAT || rt->k == TY_FLIT) {
+    double x = a.k == CV_FLOAT ? a.f : (double)a.i, y = b.k == CV_FLOAT ? b.f : (double)b.i;
+    switch (op) {
+      case T_PLUS: *out = cv_flt(x + y, rt); return true;
+      case T_MINUS: *out = cv_flt(x - y, rt); return true;
+      case T_STAR: *out = cv_flt(x * y, rt); return true;
+      case T_SLASH: *out = cv_flt(x / y, rt); return true;
+      case T_EQ: *out = (ConstVal){CV_BOOL, x == y, 0, ty_bool, false}; return true;
+      case T_NE: *out = (ConstVal){CV_BOOL, x != y, 0, ty_bool, false}; return true;
+      case T_LT: *out = (ConstVal){CV_BOOL, x < y, 0, ty_bool, false}; return true;
+      case T_LE: *out = (ConstVal){CV_BOOL, x <= y, 0, ty_bool, false}; return true;
+      case T_GT: *out = (ConstVal){CV_BOOL, x > y, 0, ty_bool, false}; return true;
+      case T_GE: *out = (ConstVal){CV_BOOL, x >= y, 0, ty_bool, false}; return true;
+      default: return false;
+    }
+  }
+  int64_t x = a.i, y = b.i, r;
+  bool uns = rt->k == TY_INT && !rt->sign;
+  switch (op) {
+    case T_PLUS: case T_PLUSW: r = (int64_t)((uint64_t)x + (uint64_t)y); break;
+    case T_MINUS: case T_MINUSW: r = (int64_t)((uint64_t)x - (uint64_t)y); break;
+    case T_STAR: case T_STARW: r = (int64_t)((uint64_t)x * (uint64_t)y); break;
+    case T_SLASH: case T_PERCENT:
+      if (!y) hk_error(loc, "division by zero in constant expression");
+      if (uns) r = op == T_SLASH ? (int64_t)((uint64_t)x / (uint64_t)y) : (int64_t)((uint64_t)x % (uint64_t)y);
+      else r = op == T_SLASH ? (y == -1 ? (int64_t)(0 - (uint64_t)x) : x / y) : (y == -1 ? 0 : x % y);
+      break;
+    case T_AMP: r = x & y; break;
+    case T_PIPE: r = x | y; break;
+    case T_CARET: r = x ^ y; break;
+    case T_SHL:
+      if (y < 0 || y > 63) hk_error(loc, "shift count out of range in constant expression");
+      r = (int64_t)((uint64_t)x << y);
+      break;
+    case T_SHR:
+      if (y < 0 || y > 63) hk_error(loc, "shift count out of range in constant expression");
+      r = uns ? (int64_t)((uint64_t)x >> y) : x >> y;
+      break;
+    case T_EQ: *out = (ConstVal){CV_BOOL, x == y, 0, ty_bool, false}; return true;
+    case T_NE: *out = (ConstVal){CV_BOOL, x != y, 0, ty_bool, false}; return true;
+    case T_LT: *out = (ConstVal){CV_BOOL, uns ? (uint64_t)x < (uint64_t)y : x < y, 0, ty_bool, false}; return true;
+    case T_LE: *out = (ConstVal){CV_BOOL, uns ? (uint64_t)x <= (uint64_t)y : x <= y, 0, ty_bool, false}; return true;
+    case T_GT: *out = (ConstVal){CV_BOOL, uns ? (uint64_t)x > (uint64_t)y : x > y, 0, ty_bool, false}; return true;
+    case T_GE: *out = (ConstVal){CV_BOOL, uns ? (uint64_t)x >= (uint64_t)y : x >= y, 0, ty_bool, false}; return true;
+    default: return false;
+  }
+  ConstVal v = cv_int(r, rt);
+  if (rt->k == TY_INT) {
+    if (op == T_PLUS || op == T_MINUS || op == T_STAR) {
+      ConstVal w = cv_wrap(v, rt);
+      if (w.i != v.i || !cv_fits(v, rt)) hk_error(loc, "constant expression overflows %s", type_str(rt));
+    }
+    v = cv_wrap(v, rt);
+  }
+  *out = v;
+  return true;
+}
+
+static Sym *const_target(Mod *m, Expr *e, Sym **enum_owner) {
+  *enum_owner = NULL;
+  if (e->k == E_IDENT) {
+    Sym *s = map_get(&m->syms, e->name);
+    return s && s->k == SYM_CONST ? s : NULL;
+  }
+  if (e->k == E_FIELD && e->x->k == E_IDENT) {
+    Sym *base = map_get(&m->syms, e->x->name);
+    if (base && base->k == SYM_TYPE) {
+      sym_type(base);
+      Sym *mem = map_get(&base->members, e->name);
+      *enum_owner = base;
+      return mem;
+    }
+    Sym *ms = map_get(&m->imports, e->x->name);
+    if (ms) {
+      Sym *s = map_get(&ms->mod->syms, e->name);
+      return s && s->k == SYM_CONST ? s : NULL;
+    }
+  }
+  return NULL;
+}
+
+bool const_eval(Mod *m, Expr *e, ConstVal *out) {
+  switch (e->k) {
+    case E_INT:
+      *out = cv_int((int64_t)e->ival, ty_ilit);
+      out->big = e->ival > (uint64_t)INT64_MAX;
+      return true;
+    case E_CHAR:
+      *out = cv_int((int64_t)e->ival, ty_ilit);
+      return true;
+    case E_FLOAT:
+      *out = cv_flt(e->fval, ty_flit);
+      return true;
+    case E_BOOL:
+      *out = (ConstVal){CV_BOOL, (int64_t)e->ival, 0, ty_bool, false};
+      return true;
+    case E_IDENT: case E_FIELD: {
+      Sym *owner;
+      Sym *s = const_target(m, e, &owner);
+      if (!s) return false;
+      sym_type(s);
+      *out = s->cv;
+      return true;
+    }
+    case E_SIZEOF: case E_ALIGNOF: {
+      Type *t = complete(resolve_type(m, e->type));
+      *out = cv_int(e->k == E_SIZEOF ? t->size : t->align, ty_ilit);
+      return true;
+    }
+    case E_UNARY: {
+      ConstVal x;
+      if (e->op == T_STAR || e->op == T_AMP || !const_eval(m, e->x, &x)) return false;
+      if (e->op == T_MINUS) {
+        if (x.k == CV_FLOAT) { *out = cv_flt(-x.f, x.ty); return true; }
+        if (x.k != CV_INT) return false;
+        ConstVal v = cv_int((int64_t)(0 - (uint64_t)x.i), x.ty);
+        if (x.ty->k == TY_INT && !cv_fits(v, x.ty)) hk_error(e->loc, "constant expression overflows %s", type_str(x.ty));
+        *out = cv_wrap(v, x.ty);
+        return true;
+      }
+      if (e->op == T_BANG && x.k == CV_BOOL) { *out = (ConstVal){CV_BOOL, !x.i, 0, ty_bool, false}; return true; }
+      if (e->op == T_TILDE && x.k == CV_INT) { *out = cv_wrap(cv_int(~x.i, x.ty), x.ty); return true; }
+      return false;
+    }
+    case E_BINARY: {
+      ConstVal a, b;
+      if (!const_eval(m, e->x, &a) || !const_eval(m, e->y, &b)) return false;
+      return const_binary(e->loc, e->op, a, b, out);
+    }
+    case E_CAST: {
+      ConstVal x;
+      if (!const_eval(m, e->x, &x)) return false;
+      Type *t = resolve_type(m, e->type);
+      if (t->k == TY_INT && x.k == CV_INT) { *out = cv_wrap(cv_int(x.i, t), t); return true; }
+      if (t->k == TY_INT && x.k == CV_FLOAT) { *out = cv_wrap(cv_int((int64_t)x.f, t), t); return true; }
+      if (t->k == TY_FLOAT && x.k == CV_INT) { *out = cv_flt((double)x.i, t); return true; }
+      if (t->k == TY_FLOAT && x.k == CV_FLOAT) { *out = cv_flt(t->bits == 32 ? (double)(float)x.f : x.f, t); return true; }
+      return false;
+    }
+    default:
+      return false;
+  }
+}
+
+/* ------------------------------------------------------ symbol resolution */
+
+static Type *enum_base(Sym *s) {
+  Decl *d = s->decl;
+  if (!d->ret) return ty_i32;
+  Type *b = resolve_type(s->mod, d->ret);
+  if (b->k != TY_INT || b->is_enum) hk_error(d->loc, "enum '%s' needs an integer base type", d->name);
+  return b;
+}
+
+static void resolve_enum(Sym *s) {
+  Decl *d = s->decl;
+  Type *base = enum_base(s);
+  s->ty = type_enum_new(d->name, base);
+  s->ty->mod = s->mod;
+  int64_t next = 0;
+  for (int i = 0; i < d->members.n; i++) {
+    Member *mb = &d->members.p[i];
+    if (map_get(&s->members, mb->name)) hk_error(mb->loc, "duplicate enum member '%s'", mb->name);
+    if (mb->value) {
+      ConstVal c;
+      if (!const_eval(s->mod, mb->value, &c) || c.k != CV_INT) hk_error(mb->loc, "enum value must be a constant integer");
+      next = c.i;
+    }
+    ConstVal v = cv_int(next, s->ty);
+    if (!cv_fits(v, base)) hk_error(mb->loc, "enum value %lld does not fit in %s", (long long)next, type_str(base));
+    Sym *ms = xcalloc(sizeof *ms);
+    ms->k = SYM_CONST;
+    ms->name = mb->name;
+    ms->mod = s->mod;
+    ms->ty = s->ty;
+    ms->cv = v;
+    ms->state = 2;
+    map_put(&s->members, mb->name, ms);
+    next++;
+  }
+}
+
+static Type *fn_sig_type(Sym *s) {
+  Decl *d = s->decl;
+  Type **ps = xmalloc(sizeof(Type *) * (size_t)(d->params.n + 1));
+  for (int i = 0; i < d->params.n; i++) {
+    ps[i] = complete(resolve_type(s->mod, d->params.p[i].type));
+    if (ps[i] == ty_void) hk_error(d->params.p[i].loc, "parameter '%s' cannot be void", d->params.p[i].name);
+  }
+  Type *r = d->ret ? complete(resolve_type(s->mod, d->ret)) : ty_void;
+  return type_fn(ps, d->params.n, r, d->variadic);
+}
+
+static Type *lit_default(Type *t) { return t == ty_ilit ? ty_i64 : t == ty_flit ? ty_f64 : t; }
+
+Type *sym_type(Sym *s) {
+  if (s->state == 2) return s->ty;
+  if (s->state == 1) hk_error(s->decl->loc, "'%s' is defined in terms of itself", s->name);
+  s->state = 1;
+  Decl *d = s->decl;
+  switch (s->k) {
+    case SYM_TYPE:
+      if (d->k == D_ENUM) resolve_enum(s);
+      else if (d->k == D_TYPE) s->ty = resolve_type(s->mod, d->ret);
+      break;
+    case SYM_FN:
+      s->ty = fn_sig_type(s);
+      break;
+    case SYM_CONST: {
+      ConstVal c;
+      if (!const_eval(s->mod, d->value, &c)) hk_error(d->loc, "initialiser of const '%s' is not a constant expression", d->name);
+      if (d->ret) {
+        Type *t = resolve_type(s->mod, d->ret);
+        if (c.k == CV_BOOL ? t != ty_bool : (t->k != TY_INT && t->k != TY_FLOAT)) hk_error(d->loc, "cannot initialise const '%s' of type %s with this value", d->name, type_str(t));
+        if (c.k == CV_FLOAT && t->k == TY_INT) hk_error(d->loc, "cannot initialise integer const '%s' with a float", d->name);
+        if (c.k == CV_INT && t->k == TY_INT && !is_lit(c.ty) && c.ty != t) hk_error(d->loc, "cannot initialise const of type %s with a %s", type_str(t), type_str(c.ty));
+        if (c.k == CV_INT && t->k == TY_INT && !cv_fits(c, t)) hk_error(d->loc, "constant %lld overflows %s", (long long)c.i, type_str(t));
+        if (c.k == CV_INT && t->k == TY_FLOAT) c = cv_flt((double)c.i, t);
+        else if (c.k == CV_FLOAT) c = cv_flt(t->bits == 32 ? (double)(float)c.f : c.f, t);
+        else c.ty = t;
+      }
+      s->cv = c;
+      s->ty = c.ty;
+      break;
+    }
+    case SYM_GLOBAL:
+      if (d->ret) s->ty = complete(resolve_type(s->mod, d->ret));
+      else {
+        ConstVal c;
+        if (!d->value || !const_eval(s->mod, d->value, &c)) hk_error(d->loc, "cannot infer the type of '%s'; add a type", d->name);
+        s->ty = lit_default(c.ty);
+      }
+      break;
+    case SYM_MODULE:
+      break;
+  }
+  s->state = 2;
+  return s->ty;
+}
