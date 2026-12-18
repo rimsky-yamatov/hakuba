@@ -213,7 +213,7 @@ static rch_val reg_of(Val v, Loc loc) {
       Type *t = default_type(v.ty);
       if (v.c.k == CV_FLOAT) return rch_v1_fconst(B(), type_ir(t), v.c.f);
       if (v.c.k == CV_INT && t->k == TY_FLOAT) return rch_v1_fconst(B(), type_ir(t), (double)v.c.i);
-      if (v.c.k == CV_NONE) return iconst(RCH_PTR, 0); /* nil */
+      if (v.c.k == CV_NONE) return rch_v1_conv(B(), RCH_OP_INTTOPTR, RCH_PTR, iconst(RCH_I64, 0)); /* nil */
       return iconst(type_ir(t), v.c.i);
     }
     default:
@@ -988,7 +988,9 @@ static Val gen_slice_expr(Expr *e) {
     et = bt->elem;
   } else hk_error(e->loc, "cannot slice %s", type_str(bt));
   complete(et);
-  rch_val lo = iconst(RCH_I64, 0), hi = len;
+  rch_val lo = 0, hi = len;
+  bool have_lo = e->y != NULL;
+  if (!have_lo) lo = iconst(RCH_I64, 0);
   if (e->y) {
     Val v = coerce(gen_expr(e->y), ty_i64, e->y->loc, "slice bound");
     lo = reg_of(v, e->y->loc);
