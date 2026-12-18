@@ -1117,3 +1117,275 @@ static Val gen_expr(Expr *e) {
   }
   hk_error(e->loc, "unsupported expression");
 }
+
+/* ------------------------------------------------------------ statements */
+
+static void gen_stmt(Stmt *s);
+
+static void gen_block_stmts(StmtVec *v) {
+  for (int i = 0; i < v->n; i++) gen_stmt(v->p[i]);
+}
+
+static void emit_defers(int from) {
+  for (int i = F.ndefers - 1; i >= from; i--) gen_expr(F.defers[i]);
+}
+
+static void br_open(Blk *to) {
+  if (!F.term) br(to, NULL, 0);
+}
+
+static rch_val zero_scalar(Type *t) {
+  if (t->k == TY_FLOAT) return rch_v1_fconst(B(), type_ir(t), 0.0);
+  return iconst(type_ir(t), 0);
+}
+
+static rch_val cond_reg(Expr *e) {
+  Val c = coerce(gen_expr(e), ty_bool, e->loc, "condition");
+  return reg_of(c, e->loc);
+}
+
+static Tok assign_base(Tok t) {
+  switch (t) {
+    case T_ADD_ASSIGN: return T_PLUS;
+    case T_SUB_ASSIGN: return T_MINUS;
+    case T_MUL_ASSIGN: return T_STAR;
+    case T_DIV_ASSIGN: return T_SLASH;
+    case T_REM_ASSIGN: return T_PERCENT;
+    case T_AND_ASSIGN: return T_AMP;
+    case T_OR_ASSIGN: return T_PIPE;
+    case T_XOR_ASSIGN: return T_CARET;
+    case T_SHL_ASSIGN: return T_SHL;
+    default: return T_SHR;
+  }
+}
+
+static void gen_var(Stmt *s) {
+  Type *t = s->type ? complete(resolve_type(CM, s->type)) : NULL;
+  Val v = {0};
+  bool has = s->e != NULL;
+  if (has) {
+    v = gen_expr(s->e);
+    if (v.k == V_NONE) hk_error(s->e->loc, "this expression has no value");
+    if (t) v = coerce(v, t, s->e->loc, "declaration");
+    else {
+      v = settle(v, s->e->loc);
+      t = v.ty;
+    }
+  }
+  if (t == ty_void) hk_error(s->loc, "variable '%s' cannot be void", s->name);
+  if (!strcmp(s->name, "_")) hk_error(s->loc, "'_' cannot be declared as a variable");
+  Local *l = add_local(s->loc, s->name, t);
+  l->is_let = s->is_let;
+  l->slot = new_slot(t);
+  rch_val a = rch_v1_slotaddr(B(), l->slot);
+  if (!has) {
+    if (type_is_aggregate(t)) zero_mem(a, t->size);
+    else store_scalar(t, a, zero_scalar(t));
+  } else {
+    store_val(t, a, v, s->loc);
+  }
+}
+
+static void gen_const_stmt(Stmt *s) {
+  Val v = gen_expr(s->e);
+  if (v.k != V_CONST || v.c.k == CV_NONE) hk_error(s->e->loc, "initialiser of const '%s' is not a constant", s->name);
+  if (s->type) v = coerce(v, resolve_type(CM, s->type), s->e->loc, "const declaration");
+  Local *l = add_local(s->loc, s->name, v.ty);
+  l->is_const = true;
+  l->cv = v.c;
+}
+
+static void gen_assign(Stmt *s) {
+  if (s->op == T_ASSIGN && s->e->k == E_IDENT && !strcmp(s->e->name, "_")) {
+    gen_expr(s->rhs);
+    return;
+  }
+  if (s->op == T_ASSIGN) {
+    Val v = gen_expr(s->rhs);
+    Type *t;
+    rch_val a = gen_addr(s->e, &t, true);
+    v = coerce(v, t, s->rhs->loc, "assignment");
+    store_val(t, a, v, s->loc);
+    return;
+  }
+  Type *t;
+  rch_val a = gen_addr(s->e, &t, true);
+  if (type_is_aggregate(t)) hk_error(s->loc, "operator assignment needs a scalar, not %s", type_str(t));
+  Val cur = v_reg(t, load_scalar(t, a));
+  Val rhs = gen_expr(s->rhs);
+  Tok op = assign_base(s->op);
+  Val r;
+  if (t->k == TY_PTR && (op == T_PLUS || op == T_MINUS)) r = gen_ptr_arith(op, cur, rhs, s->loc);
+  else r = emit_binary(op, cur, rhs, s->loc);
+  r = coerce(r, t, s->loc, "assignment");
+  store_scalar(t, a, reg_of(r, s->loc));
+}
+
+static void gen_if(Stmt *s) {
+  rch_val c = cond_reg(s->e);
+  Blk *thenb = blk_new(0, NULL), *join = blk_new(0, NULL);
+  Blk *elseb = s->els ? blk_new(0, NULL) : join;
+  brif(c, thenb, elseb);
+  blk_start(thenb);
+  gen_stmt(s->then);
+  br_open(join);
+  if (s->els) {
+    blk_start(elseb);
+    gen_stmt(s->els);
+    br_open(join);
+  }
+  blk_start(join);
+}
+
+static void push_loop(Blk *brk, Blk *cont) {
+  if (F.nloops == 64) hk_error(F.loc, "loops are nested too deeply");
+  F.loops[F.nloops++] = (Loop){brk, cont, F.ndefers};
+}
+
+static void gen_for(Stmt *s) {
+  scope_push();
+  if (s->init) gen_stmt(s->init);
+  Blk *head = blk_new(0, NULL), *body = blk_new(0, NULL), *post = blk_new(0, NULL), *end = blk_new(0, NULL);
+  br(head, NULL, 0);
+  blk_start(head);
+  set_loc(s->loc);
+  if (s->e) brif(cond_reg(s->e), body, end);
+  else br(body, NULL, 0);
+  blk_start(body);
+  push_loop(end, post);
+  gen_stmt(s->then);
+  F.nloops--;
+  br_open(post);
+  blk_start(post);
+  if (s->post) gen_stmt(s->post);
+  br_open(head);
+  blk_start(end);
+  scope_pop();
+}
+
+static void gen_jump(Stmt *s) {
+  bool is_break = s->k == S_BREAK;
+  for (int i = F.nloops - 1; i >= 0; i--) {
+    Loop *l = &F.loops[i];
+    if (!is_break && !l->cont) continue; /* continue skips enclosing switches */
+    emit_defers(l->defer_mark);
+    br(is_break ? l->brk : l->cont, NULL, 0);
+    return;
+  }
+  hk_error(s->loc, "'%s' outside of a loop%s", is_break ? "break" : "continue", is_break ? " or switch" : "");
+}
+
+static void gen_return(Stmt *s) {
+  if (F.ret == ty_void) {
+    if (s->e) hk_error(s->e->loc, "unexpected return value in a function without a result");
+    emit_defers(0);
+    rch_builder *b = B();
+    rch_v1_ret(b, F.main_void ? rch_v1_iconst(b, RCH_I32, 0) : RCH_NOVAL);
+    F.term = true;
+    return;
+  }
+  if (!s->e) hk_error(s->loc, "missing return value");
+  Val v = coerce(gen_expr(s->e), F.ret, s->e->loc, "return");
+  if (type_is_aggregate(F.ret)) {
+    copy_mem(F.sret, v.v, F.ret->size);
+    emit_defers(0);
+    rch_v1_ret(B(), RCH_NOVAL);
+  } else {
+    rch_val r = reg_of(v, s->e->loc);
+    emit_defers(0);
+    rch_v1_ret(B(), r);
+  }
+  F.term = true;
+}
+
+static void gen_switch(Stmt *s) {
+  Blk *end = blk_new(0, NULL);
+  int nc = s->cases.n;
+  Blk **bodies = xmalloc(sizeof(Blk *) * (size_t)(nc + 1));
+  for (int i = 0; i < nc; i++) bodies[i] = blk_new(0, NULL);
+  int dflt = -1;
+  for (int i = 0; i < nc; i++)
+    if (s->cases.p[i].is_default) {
+      if (dflt >= 0) hk_error(s->cases.p[i].loc, "duplicate default case");
+      dflt = i;
+    }
+  Blk *dblk = dflt >= 0 ? bodies[dflt] : end;
+  if (s->e) {
+    Val tv = settle(gen_expr(s->e), s->e->loc);
+    if (tv.ty->k != TY_INT && tv.ty->k != TY_BOOL) hk_error(s->e->loc, "cannot switch on %s", type_str(tv.ty));
+    rch_val tag = reg_of(tv, s->e->loc);
+    uint64_t vals[512];
+    Blk *tgts[512];
+    int n = 0;
+    for (int i = 0; i < nc; i++) {
+      for (int j = 0; j < s->cases.p[i].values.n; j++) {
+        Expr *ve = s->cases.p[i].values.p[j];
+        Val cv = coerce(gen_expr(ve), tv.ty, ve->loc, "case");
+        if (cv.k != V_CONST) hk_error(ve->loc, "case values must be constants");
+        for (int k = 0; k < n; k++)
+          if (vals[k] == (uint64_t)cv.c.i) hk_error(ve->loc, "duplicate case value %lld", (long long)cv.c.i);
+        if (n == 512) hk_error(ve->loc, "too many case values");
+        vals[n] = (uint64_t)cv.c.i;
+        tgts[n++] = bodies[i];
+      }
+    }
+    rch_block *ib[512];
+    const rch_val *ca[512];
+    size_t nca[512];
+    for (int k = 0; k < n; k++) { ib[k] = tgts[k]->b; ca[k] = NULL; nca[k] = 0; tgts[k]->refs++; }
+    dblk->refs++;
+    rch_builder *b = B();
+    rch_v1_switch(b, type_ir(tv.ty), tag, dblk->b, NULL, 0, (size_t)n, vals, ib, ca, nca);
+    F.term = true;
+  } else { /* tagless: a chain of boolean tests */
+    for (int i = 0; i < nc; i++) {
+      for (int j = 0; j < s->cases.p[i].values.n; j++) {
+        Expr *ve = s->cases.p[i].values.p[j];
+        Blk *next = blk_new(0, NULL);
+        brif(cond_reg(ve), bodies[i], next);
+        blk_start(next);
+      }
+    }
+    br(dblk, NULL, 0);
+  }
+  push_loop(end, NULL);
+  for (int i = 0; i < nc; i++) {
+    blk_start(bodies[i]);
+    scope_push();
+    gen_block_stmts(&s->cases.p[i].body);
+    scope_pop();
+    br_open(end);
+  }
+  F.nloops--;
+  blk_start(end);
+}
+
+static void gen_stmt(Stmt *s) {
+  set_loc(s->loc);
+  switch (s->k) {
+    case S_EXPR:
+      if (s->e->k != E_CALL) hk_error(s->e->loc, "this expression is not used");
+      gen_expr(s->e);
+      break;
+    case S_VAR: gen_var(s); break;
+    case S_CONST: gen_const_stmt(s); break;
+    case S_ASSIGN: gen_assign(s); break;
+    case S_IF: gen_if(s); break;
+    case S_FOR: gen_for(s); break;
+    case S_BREAK: case S_CONTINUE: gen_jump(s); break;
+    case S_RETURN: gen_return(s); break;
+    case S_BLOCK:
+      scope_push();
+      gen_block_stmts(&s->stmts);
+      scope_pop();
+      break;
+    case S_DEFER:
+      if (F.ndefers == F.capdefers) {
+        F.capdefers = F.capdefers ? F.capdefers * 2 : 8;
+        F.defers = xrealloc(F.defers, sizeof(Expr *) * (size_t)F.capdefers);
+      }
+      F.defers[F.ndefers++] = s->e;
+      break;
+    case S_SWITCH: gen_switch(s); break;
+  }
+}
