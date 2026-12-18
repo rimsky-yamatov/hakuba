@@ -1,0 +1,47 @@
+// out: 3
+// out: 4
+// out: 25
+// out: 10
+// out: 3
+// out: 99
+// out: 5
+import "std/io"
+
+struct Point { x, y: i64 }
+struct Rect { min, max: Point; tag: u8 }
+
+fn area(r: Rect) -> i64 {
+    return (r.max.x - r.min.x) * (r.max.y - r.min.y)
+}
+
+fn make(x: i64, y: i64) -> Point {
+    return Point{ x: x, y: y }
+}
+
+fn grow(p: *Point) {
+    p.x += 1
+    p.y += 1
+}
+
+fn bump(p: Point) -> Point {
+    var q = p
+    q.x = 99
+    return q
+}
+
+fn main() {
+    p := make(3, 4)
+    io.println_int(p.x)
+    io.println_int(p.y)
+    r := Rect{ min: Point{x: 0, y: 0}, max: Point{x: 5, y: 5} }
+    io.println_int(area(r))
+    var q = Point{ x: 9, y: 9 }
+    grow(&q)
+    io.println_int(q.x)
+    io.println_int(p.x)
+    b := bump(p)
+    io.println_int(b.x)
+    r2 := r
+    r2.max.x = 5
+    io.println_int(r2.max.y)
+}
