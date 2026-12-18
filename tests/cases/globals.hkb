@@ -1,0 +1,18 @@
+// out: 10
+// out: 13
+// out: 2
+import "std/io"
+
+var counter: i64 = 10
+var scale = 2
+var flag: bool
+
+fn bump(n: i64) { counter += n }
+
+fn main() {
+    io.println_int(counter)
+    bump(3)
+    io.println_int(counter)
+    io.println_int(scale)
+    if flag { io.println("no") }
+}
