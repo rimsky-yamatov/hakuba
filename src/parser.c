@@ -351,3 +351,188 @@ static Expr *parse_binary(Parser *p, int minprec) {
 }
 
 static Expr *parse_expr(Parser *p) { return parse_binary(p, 1); }
+
+/* ------------------------------------------------------------ statements */
+
+static void end_stmt(Parser *p) {
+  Token *t = cur(p);
+  if (t->k == T_SEMI) { next(p); return; }
+  if (t->k == T_RBRACE || t->k == T_EOF) return;
+  hk_error(t->loc, "unexpected %s after statement", describe(t));
+}
+
+static bool is_assign_op(Tok k) {
+  switch (k) {
+    case T_ASSIGN: case T_ADD_ASSIGN: case T_SUB_ASSIGN: case T_MUL_ASSIGN:
+    case T_DIV_ASSIGN: case T_REM_ASSIGN: case T_AND_ASSIGN: case T_OR_ASSIGN:
+    case T_XOR_ASSIGN: case T_SHL_ASSIGN: case T_SHR_ASSIGN:
+      return true;
+    default:
+      return false;
+  }
+}
+
+/* Expression statement, assignment, or short variable declaration. */
+static Stmt *parse_simple(Parser *p) {
+  Loc loc = cur(p)->loc;
+  Expr *e = parse_expr(p);
+  Token *t = cur(p);
+  if (t->k == T_DEFINE) {
+    if (e->k != E_IDENT) hk_error(e->loc, "the left side of ':=' must be a name");
+    next(p);
+    Stmt *s = new_stmt(S_VAR, loc);
+    s->name = e->name;
+    s->e = parse_expr(p);
+    return s;
+  }
+  if (is_assign_op(t->k)) {
+    next(p);
+    Stmt *s = new_stmt(S_ASSIGN, t->loc);
+    s->op = t->k;
+    s->e = e;
+    s->rhs = parse_expr(p);
+    return s;
+  }
+  Stmt *s = new_stmt(S_EXPR, loc);
+  s->e = e;
+  return s;
+}
+
+static Stmt *parse_var_stmt(Parser *p, bool is_const) {
+  Token *kw = next(p);
+  Stmt *s = new_stmt(is_const ? S_CONST : S_VAR, kw->loc);
+  s->is_let = kw->k == K_LET;
+  s->name = expect(p, T_IDENT)->text;
+  if (accept(p, T_COLON)) s->type = parse_type(p);
+  if (accept(p, T_ASSIGN)) s->e = parse_expr(p);
+  else if (is_const || s->is_let) hk_error(kw->loc, "'%s %s' needs an initial value", kw->k == K_CONST ? "const" : "let", s->name);
+  else if (!s->type) hk_error(kw->loc, "'var %s' needs a type or an initial value", s->name);
+  return s;
+}
+
+static Stmt *parse_if(Parser *p) {
+  Token *kw = next(p);
+  Stmt *s = new_stmt(S_IF, kw->loc);
+  bool save = p->nostruct;
+  p->nostruct = true;
+  s->e = parse_expr(p);
+  p->nostruct = save;
+  s->then = parse_block(p);
+  if (cur(p)->k == T_SEMI && cur(p)->autosemi && peek_k(p, 1) == K_ELSE) next(p);
+  if (accept(p, K_ELSE)) {
+    if (cur(p)->k == K_IF) s->els = parse_if(p);
+    else s->els = parse_block(p);
+  }
+  return s;
+}
+
+static Stmt *parse_for(Parser *p) {
+  Token *kw = next(p);
+  Stmt *s = new_stmt(S_FOR, kw->loc);
+  bool save = p->nostruct;
+  p->nostruct = true;
+  if (cur(p)->k != T_LBRACE) {
+    Stmt *first = NULL;
+    if (cur(p)->k != T_SEMI) first = parse_simple(p);
+    if (cur(p)->k == T_SEMI) { /* three-clause form */
+      next(p);
+      s->init = first;
+      if (cur(p)->k != T_SEMI) s->e = parse_expr(p);
+      expect(p, T_SEMI);
+      if (cur(p)->k != T_LBRACE) s->post = parse_simple(p);
+    } else {
+      if (!first || first->k != S_EXPR) hk_error(kw->loc, "expected a loop condition");
+      s->e = first->e;
+    }
+  }
+  p->nostruct = save;
+  s->then = parse_block(p);
+  return s;
+}
+
+static Stmt *parse_switch(Parser *p) {
+  Token *kw = next(p);
+  Stmt *s = new_stmt(S_SWITCH, kw->loc);
+  bool save = p->nostruct;
+  p->nostruct = true;
+  if (cur(p)->k != T_LBRACE) s->e = parse_expr(p);
+  p->nostruct = save;
+  expect(p, T_LBRACE);
+  skip_autosemi(p);
+  while (cur(p)->k != T_RBRACE) {
+    SwitchCase c = {0};
+    c.loc = cur(p)->loc;
+    if (accept(p, K_DEFAULT)) c.is_default = true;
+    else {
+      expect(p, K_CASE);
+      do { VEC_PUSH(c.values, parse_expr(p)); } while (accept(p, T_COMMA));
+    }
+    expect(p, T_COLON);
+    for (;;) {
+      while (cur(p)->k == T_SEMI) next(p);
+      Tok k = cur(p)->k;
+      if (k == K_CASE || k == K_DEFAULT || k == T_RBRACE || k == T_EOF) break;
+      extern Stmt *parse_stmt_ext(Parser *);
+      VEC_PUSH(c.body, parse_stmt_ext(p));
+    }
+    VEC_PUSH(s->cases, c);
+  }
+  expect(p, T_RBRACE);
+  return s;
+}
+
+static Stmt *parse_stmt(Parser *p) {
+  Token *t = cur(p);
+  Stmt *s;
+  switch (t->k) {
+    case T_LBRACE:
+      return parse_block(p);
+    case K_VAR: case K_LET: case K_CONST:
+      s = parse_var_stmt(p, t->k == K_CONST);
+      end_stmt(p);
+      return s;
+    case K_IF:
+      return parse_if(p);
+    case K_FOR:
+      return parse_for(p);
+    case K_SWITCH:
+      return parse_switch(p);
+    case K_BREAK: case K_CONTINUE:
+      next(p);
+      s = new_stmt(t->k == K_BREAK ? S_BREAK : S_CONTINUE, t->loc);
+      end_stmt(p);
+      return s;
+    case K_RETURN:
+      next(p);
+      s = new_stmt(S_RETURN, t->loc);
+      if (cur(p)->k != T_SEMI && cur(p)->k != T_RBRACE) s->e = parse_expr(p);
+      end_stmt(p);
+      return s;
+    case K_DEFER:
+      next(p);
+      s = new_stmt(S_DEFER, t->loc);
+      s->e = parse_expr(p);
+      if (s->e->k != E_CALL) hk_error(t->loc, "'defer' needs a function call");
+      end_stmt(p);
+      return s;
+    default:
+      s = parse_simple(p);
+      end_stmt(p);
+      return s;
+  }
+}
+
+Stmt *parse_stmt_ext(Parser *p) { return parse_stmt(p); }
+
+static Stmt *parse_block(Parser *p) {
+  Token *open = expect(p, T_LBRACE);
+  Stmt *b = new_stmt(S_BLOCK, open->loc);
+  for (;;) {
+    while (cur(p)->k == T_SEMI) next(p);
+    if (cur(p)->k == T_RBRACE) break;
+    if (cur(p)->k == T_EOF) hk_error(open->loc, "unclosed '{'");
+    VEC_PUSH(b->stmts, parse_stmt(p));
+  }
+  expect(p, T_RBRACE);
+  return b;
+}
