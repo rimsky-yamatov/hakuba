@@ -194,4 +194,54 @@ typedef struct Unit {
 /* Parse one source file into a Unit. `name` is the module name. */
 Unit *parse_unit(const char *file, const char *src, const char *name);
 
+/* ----------------------------------------------------------------- types */
+
+typedef enum {
+  TY_VOID, TY_BOOL, TY_INT, TY_FLOAT, TY_PTR, TY_ARRAY, TY_SLICE, TY_STRUCT,
+  TY_FN, TY_ILIT, TY_FLIT, TY_NIL
+} TyKind;
+
+typedef struct Type Type;
+typedef struct SField { const char *name; Type *ty; int64_t off; } SField;
+
+struct Type {
+  TyKind k;
+  int bits;            /* TY_INT / TY_FLOAT */
+  bool sign;           /* TY_INT */
+  bool is_enum;        /* TY_INT: a distinct enum type */
+  Type *elem;          /* TY_PTR / TY_ARRAY / TY_SLICE */
+  int64_t len;         /* TY_ARRAY */
+  int64_t size, align;
+  const char *name;    /* named types: struct / enum */
+  SField *fields;      /* TY_STRUCT */
+  int nfields;
+  Type **params;       /* TY_FN */
+  int nparams;
+  Type *ret;           /* TY_FN (ty_void if none) */
+  bool variadic;       /* TY_FN */
+  bool laid_out;       /* TY_STRUCT: layout has been computed */
+  Decl *decl;          /* TY_STRUCT: declaration, for lazy layout */
+  struct Mod *mod;
+  Type *ptr_to, *slice_of; /* intern caches */
+};
+
+extern Type *ty_void, *ty_bool, *ty_i8, *ty_i16, *ty_i32, *ty_i64, *ty_u8,
+    *ty_u16, *ty_u32, *ty_u64, *ty_f32, *ty_f64, *ty_ilit, *ty_flit, *ty_nil;
+
+void types_init(void);
+Type *type_ptr(Type *elem);
+Type *type_slice(Type *elem);
+Type *type_array(Type *elem, int64_t len);
+Type *type_fn(Type **params, int n, Type *ret, bool variadic);
+Type *type_struct_new(const char *name, Decl *d, struct Mod *m);
+Type *type_enum_new(const char *name, Type *base);
+void type_struct_layout(Type *t, Type **ftypes, const char **fnames, int n);
+const char *type_str(Type *t);
+bool type_is_int(Type *t);
+bool type_is_float(Type *t);
+bool type_is_scalar(Type *t);    /* lives in an IR register */
+bool type_is_aggregate(Type *t); /* lives in memory: struct, array, slice */
+rch_type type_ir(Type *t);       /* IR type of a scalar */
+SField *struct_field(Type *t, const char *name);
+
 #endif /* HK_H */
