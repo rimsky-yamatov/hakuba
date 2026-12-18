@@ -311,4 +311,7 @@ Sym *lookup_sym(Mod *m, const char *name);
 Type *sym_type(Sym *s);
 void declare_module(Mod *m);
 
+/* Lowers every loaded module into one Raicho module. */
+rch_module *gen_program(ModVec *mods);
+
 #endif /* HK_H */

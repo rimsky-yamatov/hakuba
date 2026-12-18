@@ -1389,3 +1389,149 @@ static void gen_stmt(Stmt *s) {
     case S_SWITCH: gen_switch(s); break;
   }
 }
+
+/* -------------------------------------------------------------- functions */
+
+static void gen_function(Sym *s) {
+  Decl *d = s->decl;
+  Type *ft = sym_type(s);
+  F.f = rch_v1_func_at(M, s->idx);
+  F.cur = NULL;
+  F.bld = NULL;
+  F.term = false;
+  F.loc = d->loc;
+  F.ret = ft->ret;
+  F.sym = s;
+  F.nlocals = F.nscopes = F.ndefers = F.nloops = 0;
+  F.main_void = CM->root && !strcmp(d->name, "main") && ft->ret == ty_void;
+  F.has_sret = type_is_aggregate(ft->ret);
+  rch_type pt[64];
+  size_t n = 0;
+  if (F.has_sret) pt[n++] = RCH_PTR;
+  if (ft->nparams >= 62) hk_error(d->loc, "too many parameters");
+  for (int i = 0; i < ft->nparams; i++) pt[n++] = type_is_aggregate(ft->params[i]) ? RCH_PTR : type_ir(ft->params[i]);
+  Blk *entry = blk_new(n, pt);
+  entry->refs = 1;
+  blk_start(entry);
+  scope_push();
+  size_t ai = 0;
+  if (F.has_sret) F.sret = rch_v1_block_arg(entry->b, (size_t)ai++);
+  for (int i = 0; i < ft->nparams; i++) {
+    Param *p = &d->params.p[i];
+    Type *t = ft->params[i];
+    Local *l = add_local(p->loc, p->name, t);
+    rch_val arg = rch_v1_block_arg(entry->b, ai++);
+    if (type_is_aggregate(t)) {
+      l->by_ptr = true;
+      l->ptr = arg;
+    } else {
+      l->slot = new_slot(t);
+      store_scalar(t, rch_v1_slotaddr(B(), l->slot), arg);
+    }
+  }
+  gen_block_stmts(&d->body->stmts);
+  if (!F.term) {
+    if (F.cur->refs > 0) {
+      if (F.ret != ty_void) hk_error(d->body->loc, "function '%s' may reach its end without returning a value", d->name);
+      emit_defers(0);
+      rch_builder *b = B();
+      rch_v1_ret(b, F.main_void ? rch_v1_iconst(b, RCH_I32, 0) : RCH_NOVAL);
+    } else {
+      rch_v1_unreachable(F.bld);
+    }
+    F.term = true;
+  }
+  F.nscopes = 0;
+}
+
+/* ---------------------------------------------------------------- program */
+
+static void const_bytes(Type *t, ConstVal c, uint8_t *out) {
+  memset(out, 0, 8);
+  if (t->k == TY_FLOAT) {
+    double v = c.k == CV_FLOAT ? c.f : (double)c.i;
+    if (t->bits == 32) { float f = (float)v; memcpy(out, &f, 4); }
+    else memcpy(out, &v, 8);
+  } else {
+    uint64_t v = (uint64_t)c.i;
+    for (int i = 0; i < 8; i++) out[i] = (uint8_t)(v >> (8 * i));
+  }
+}
+
+static void create_global(Sym *s) {
+  Type *t = sym_type(s);
+  Decl *d = s->decl;
+  uint32_t g = rch_v1_global_new(M, s->ir_name, (uint64_t)(t->size ? t->size : 1), align_of(t));
+  rch_v1_global_set_attrs(M, g, RCH_VIS_DEFAULT, RCH_LINK_EXTERNAL, RCH_DLL_NONE, 0);
+  s->idx = g;
+  s->has_idx = true;
+  if (!d->value) return;
+  ConstVal c;
+  if (!const_eval(s->mod, d->value, &c) || c.k == CV_NONE || !type_is_scalar(t) || t->k == TY_PTR)
+    hk_error(d->loc, "initialiser of global '%s' must be a scalar constant", d->name);
+  if (c.k == CV_BOOL ? t->k != TY_BOOL : (t->k != TY_INT && t->k != TY_FLOAT))
+    hk_error(d->loc, "cannot initialise %s with this constant", type_str(t));
+  if (c.k == CV_INT && t->k == TY_INT && !is_lit_type(c.ty) && c.ty != t) hk_error(d->loc, "cannot initialise %s with a %s", type_str(t), type_str(c.ty));
+  if (c.k == CV_INT && t->k == TY_INT && !cv_fits(c, t)) hk_error(d->loc, "constant %lld overflows %s", (long long)c.i, type_str(t));
+  if (c.k == CV_FLOAT && t->k == TY_INT) hk_error(d->loc, "cannot initialise an integer with a float");
+  uint8_t buf[8];
+  const_bytes(t, c, buf);
+  rch_v1_global_set_init(M, g, buf, (uint64_t)t->size);
+}
+
+static void create_function(Sym *s, Map *externs) {
+  Decl *d = s->decl;
+  Type *ft = sym_type(s);
+  if (d->is_extern) {
+    uint32_t *known = map_get(externs, s->ir_name);
+    if (known) { s->idx = *known; s->has_idx = true; return; }
+  }
+  rch_sig sig;
+  bool is_main = s->mod->root && !strcmp(d->name, "main");
+  if (is_main) {
+    if (d->params.n) hk_error(d->loc, "'main' takes no parameters");
+    if (ft->ret != ty_void && ft->ret != ty_i32) hk_error(d->loc, "'main' must return nothing or i32");
+    sig = rch_v1_sig_new(M, RCH_I32, NULL, 0);
+  } else {
+    sig = ir_sig(ft, d->loc);
+  }
+  rch_func *f = rch_v1_func_new(M, s->ir_name, sig, RCH_CC_C);
+  rch_v1_func_set_attrs(f, RCH_VIS_DEFAULT, d->is_extern ? RCH_LINK_EXTERN_DECL : RCH_LINK_EXTERNAL, RCH_DLL_NONE, 0);
+  s->idx = rch_v1_func_index(f);
+  s->has_idx = true;
+  if (d->is_extern) {
+    uint32_t *p = xmalloc(sizeof *p);
+    *p = s->idx;
+    map_put(externs, s->ir_name, p);
+  }
+}
+
+rch_module *gen_program(ModVec *mods) {
+  M = rch_v1_module_new(rch_host_default());
+  for (int i = 0; i < mods->n; i++) declare_module(mods->p[i]);
+  Map externs = {0};
+  for (int i = 0; i < mods->n; i++) {
+    Mod *m = mods->p[i];
+    for (int j = 0; j < m->u->decls.n; j++) {
+      Decl *d = m->u->decls.p[j];
+      if (d->k == D_STRUCT) complete(sym_type(lookup_sym(m, d->name)));
+      else if (d->k == D_ENUM || d->k == D_TYPE || d->k == D_CONST) sym_type(lookup_sym(m, d->name));
+    }
+  }
+  for (int i = 0; i < mods->n; i++) {
+    Mod *m = mods->p[i];
+    for (int j = 0; j < m->u->decls.n; j++) {
+      Decl *d = m->u->decls.p[j];
+      if (d->k == D_FN) create_function(lookup_sym(m, d->name), &externs);
+      else if (d->k == D_VAR) create_global(lookup_sym(m, d->name));
+    }
+  }
+  for (int i = 0; i < mods->n; i++) {
+    CM = mods->p[i];
+    for (int j = 0; j < CM->u->decls.n; j++) {
+      Decl *d = CM->u->decls.p[j];
+      if (d->k == D_FN && !d->is_extern) gen_function(lookup_sym(CM, d->name));
+    }
+  }
+  return M;
+}
