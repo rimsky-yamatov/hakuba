@@ -1,0 +1,23 @@
+// out: 1
+// out: 0
+// out: 1
+// out: 0
+// out: side
+// out: 1
+import "std/io"
+
+fn side() -> bool {
+    io.println("side")
+    return true
+}
+
+fn main() {
+    a := true
+    b := false
+    io.println_int((a && true) as i64)
+    io.println_int((a && b) as i64)
+    io.println_int((b || a) as i64)
+    if b && side() { io.println("never") }
+    if a || side() { io.println_int(0) }
+    if b || side() { io.println_int(1) }
+}
