@@ -211,7 +211,7 @@ static Type *builtin_type(const char *n) {
   return NULL;
 }
 
-static bool cv_fits(ConstVal v, Type *t) {
+bool cv_fits(ConstVal v, Type *t) {
   if (t->k == TY_FLOAT) return true;
   if (t->k != TY_INT) return false;
   if (v.big) return !t->sign && t->bits == 64;
@@ -299,7 +299,7 @@ static ConstVal cv_wrap(ConstVal v, Type *t) {
 
 static bool is_lit(Type *t) { return t == ty_ilit || t == ty_flit; }
 
-static bool const_binary(Loc loc, Tok op, ConstVal a, ConstVal b, ConstVal *out) {
+bool const_binary(Loc loc, Tok op, ConstVal a, ConstVal b, ConstVal *out) {
   if (a.k == CV_BOOL && b.k == CV_BOOL) {
     switch (op) {
       case T_ANDAND: *out = (ConstVal){CV_BOOL, a.i && b.i, 0, ty_bool, false}; return true;
@@ -370,6 +370,29 @@ static bool const_binary(Loc loc, Tok op, ConstVal a, ConstVal b, ConstVal *out)
   return true;
 }
 
+bool const_unary(Loc loc, Tok op, ConstVal x, ConstVal *out) {
+  if (op == T_MINUS) {
+    if (x.k == CV_FLOAT) { *out = cv_flt(-x.f, x.ty); return true; }
+    if (x.k != CV_INT) return false;
+    ConstVal v = cv_int((int64_t)(0 - (uint64_t)x.i), x.ty);
+    if (x.ty->k == TY_INT && !cv_fits(v, x.ty)) hk_error(loc, "constant expression overflows %s", type_str(x.ty));
+    *out = cv_wrap(v, x.ty);
+    return true;
+  }
+  if (op == T_BANG && x.k == CV_BOOL) { *out = (ConstVal){CV_BOOL, !x.i, 0, ty_bool, false}; return true; }
+  if (op == T_TILDE && x.k == CV_INT) { *out = cv_wrap(cv_int(~x.i, x.ty), x.ty); return true; }
+  return false;
+}
+
+bool const_cast(ConstVal x, Type *t, ConstVal *out) {
+  if (t->k == TY_INT && x.k == CV_INT) { *out = cv_wrap(cv_int(x.i, t), t); return true; }
+  if (t->k == TY_INT && x.k == CV_FLOAT) { *out = cv_wrap(cv_int((int64_t)x.f, t), t); return true; }
+  if (t->k == TY_INT && x.k == CV_BOOL) { *out = cv_int(x.i, t); return true; }
+  if (t->k == TY_FLOAT && x.k == CV_INT) { *out = cv_flt((double)x.i, t); return true; }
+  if (t->k == TY_FLOAT && x.k == CV_FLOAT) { *out = cv_flt(t->bits == 32 ? (double)(float)x.f : x.f, t); return true; }
+  return false;
+}
+
 static Sym *const_target(Mod *m, Expr *e, Sym **enum_owner) {
   *enum_owner = NULL;
   if (e->k == E_IDENT) {
@@ -424,17 +447,7 @@ bool const_eval(Mod *m, Expr *e, ConstVal *out) {
     case E_UNARY: {
       ConstVal x;
       if (e->op == T_STAR || e->op == T_AMP || !const_eval(m, e->x, &x)) return false;
-      if (e->op == T_MINUS) {
-        if (x.k == CV_FLOAT) { *out = cv_flt(-x.f, x.ty); return true; }
-        if (x.k != CV_INT) return false;
-        ConstVal v = cv_int((int64_t)(0 - (uint64_t)x.i), x.ty);
-        if (x.ty->k == TY_INT && !cv_fits(v, x.ty)) hk_error(e->loc, "constant expression overflows %s", type_str(x.ty));
-        *out = cv_wrap(v, x.ty);
-        return true;
-      }
-      if (e->op == T_BANG && x.k == CV_BOOL) { *out = (ConstVal){CV_BOOL, !x.i, 0, ty_bool, false}; return true; }
-      if (e->op == T_TILDE && x.k == CV_INT) { *out = cv_wrap(cv_int(~x.i, x.ty), x.ty); return true; }
-      return false;
+      return const_unary(e->loc, e->op, x, out);
     }
     case E_BINARY: {
       ConstVal a, b;
@@ -444,12 +457,7 @@ bool const_eval(Mod *m, Expr *e, ConstVal *out) {
     case E_CAST: {
       ConstVal x;
       if (!const_eval(m, e->x, &x)) return false;
-      Type *t = resolve_type(m, e->type);
-      if (t->k == TY_INT && x.k == CV_INT) { *out = cv_wrap(cv_int(x.i, t), t); return true; }
-      if (t->k == TY_INT && x.k == CV_FLOAT) { *out = cv_wrap(cv_int((int64_t)x.f, t), t); return true; }
-      if (t->k == TY_FLOAT && x.k == CV_INT) { *out = cv_flt((double)x.i, t); return true; }
-      if (t->k == TY_FLOAT && x.k == CV_FLOAT) { *out = cv_flt(t->bits == 32 ? (double)(float)x.f : x.f, t); return true; }
-      return false;
+      return const_cast(x, resolve_type(m, e->type), out);
     }
     default:
       return false;
