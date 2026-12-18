@@ -9,8 +9,7 @@ int main(int argc, char **argv) {
   size_t n;
   char *src = read_file(argv[1], &n);
   if (!src) { fprintf(stderr, "hakuba: cannot read %s\n", argv[1]); return 1; }
-  int nt;
-  Token *t = lex_all(argv[1], src, &nt);
-  for (int i = 0; i < nt; i++) printf("%d:%d %s%s%s\n", t[i].loc.line, t[i].loc.col, tok_name(t[i].k), t[i].text ? " " : "", t[i].text ? t[i].text : "");
+  Unit *u = parse_unit(argv[1], src, "main");
+  printf("parsed %d declarations\n", u->decls.n);
   return 0;
 }

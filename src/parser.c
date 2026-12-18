@@ -536,3 +536,160 @@ static Stmt *parse_block(Parser *p) {
   expect(p, T_RBRACE);
   return b;
 }
+
+/* ---------------------------------------------------------- declarations */
+
+static void parse_params(Parser *p, Decl *d) {
+  expect(p, T_LPAREN);
+  int first = d->params.n;
+  skip_autosemi(p);
+  while (cur(p)->k != T_RPAREN) {
+    if (accept(p, T_ELLIPSIS)) { d->variadic = true; break; }
+    Token *n = expect(p, T_IDENT);
+    Param pr = {n->text, NULL, n->loc};
+    VEC_PUSH(d->params, pr);
+    if (accept(p, T_COLON)) {
+      TypeExpr *te = parse_type(p);
+      for (int i = first; i < d->params.n; i++) d->params.p[i].type = te;
+      first = d->params.n;
+    } else if (cur(p)->k != T_COMMA) {
+      expect(p, T_COLON);
+    }
+    skip_autosemi(p);
+    if (!accept(p, T_COMMA)) break;
+    skip_autosemi(p);
+  }
+  if (first != d->params.n) hk_error(d->params.p[first].loc, "parameter '%s' has no type", d->params.p[first].name);
+  expect(p, T_RPAREN);
+}
+
+static Decl *new_decl(DeclKind k, Loc loc) {
+  Decl *d = xcalloc(sizeof *d);
+  d->k = k;
+  d->loc = loc;
+  return d;
+}
+
+static Decl *parse_fn(Parser *p, bool is_extern) {
+  Token *kw = expect(p, K_FN);
+  Decl *d = new_decl(D_FN, kw->loc);
+  d->is_extern = is_extern;
+  d->name = expect(p, T_IDENT)->text;
+  parse_params(p, d);
+  if (accept(p, T_ARROW)) d->ret = parse_type(p);
+  if (is_extern) {
+    if (cur(p)->k == T_LBRACE) hk_error(cur(p)->loc, "an extern function has no body");
+    end_stmt(p);
+  } else {
+    if (d->variadic) hk_error(kw->loc, "only extern functions can be variadic");
+    d->body = parse_block(p);
+  }
+  return d;
+}
+
+static Decl *parse_struct(Parser *p) {
+  Token *kw = next(p);
+  Decl *d = new_decl(D_STRUCT, kw->loc);
+  d->name = expect(p, T_IDENT)->text;
+  expect(p, T_LBRACE);
+  for (;;) {
+    while (cur(p)->k == T_SEMI || cur(p)->k == T_COMMA) next(p);
+    if (cur(p)->k == T_RBRACE) break;
+    int first = d->fields.n;
+    for (;;) {
+      Token *n = expect(p, T_IDENT);
+      Field f = {n->text, NULL, n->loc};
+      VEC_PUSH(d->fields, f);
+      if (!accept(p, T_COMMA)) break;
+    }
+    expect(p, T_COLON);
+    TypeExpr *te = parse_type(p);
+    for (int i = first; i < d->fields.n; i++) d->fields.p[i].type = te;
+    end_stmt(p);
+  }
+  expect(p, T_RBRACE);
+  return d;
+}
+
+static Decl *parse_enum(Parser *p) {
+  Token *kw = next(p);
+  Decl *d = new_decl(D_ENUM, kw->loc);
+  d->name = expect(p, T_IDENT)->text;
+  if (accept(p, T_COLON)) d->ret = parse_type(p);
+  expect(p, T_LBRACE);
+  for (;;) {
+    while (cur(p)->k == T_SEMI || cur(p)->k == T_COMMA) next(p);
+    if (cur(p)->k == T_RBRACE) break;
+    Token *n = expect(p, T_IDENT);
+    Member m = {n->text, NULL, n->loc};
+    if (accept(p, T_ASSIGN)) m.value = parse_expr(p);
+    VEC_PUSH(d->members, m);
+  }
+  expect(p, T_RBRACE);
+  return d;
+}
+
+static Decl *parse_global(Parser *p, bool is_const) {
+  Token *kw = next(p);
+  Decl *d = new_decl(is_const ? D_CONST : D_VAR, kw->loc);
+  d->name = expect(p, T_IDENT)->text;
+  if (accept(p, T_COLON)) d->ret = parse_type(p);
+  if (accept(p, T_ASSIGN)) d->value = parse_expr(p);
+  else if (is_const) hk_error(kw->loc, "'const %s' needs a value", d->name);
+  else if (!d->ret) hk_error(kw->loc, "'var %s' needs a type or an initial value", d->name);
+  end_stmt(p);
+  return d;
+}
+
+static Decl *parse_decl(Parser *p) {
+  Token *t = cur(p);
+  Decl *d;
+  switch (t->k) {
+    case K_FN:
+      return parse_fn(p, false);
+    case K_EXTERN:
+      next(p);
+      if (cur(p)->k == T_STRING) next(p); /* extern "c" fn ... : the ABI string is accepted and ignored */
+      return parse_fn(p, true);
+    case K_STRUCT:
+      return parse_struct(p);
+    case K_ENUM:
+      return parse_enum(p);
+    case K_CONST:
+      return parse_global(p, true);
+    case K_VAR:
+      return parse_global(p, false);
+    case K_TYPE:
+      next(p);
+      d = new_decl(D_TYPE, t->loc);
+      d->name = expect(p, T_IDENT)->text;
+      expect(p, T_ASSIGN);
+      d->ret = parse_type(p);
+      end_stmt(p);
+      return d;
+    case K_IMPORT:
+      next(p);
+      d = new_decl(D_IMPORT, t->loc);
+      d->path = expect(p, T_STRING)->text;
+      if (accept(p, K_AS)) d->alias = expect(p, T_IDENT)->text;
+      end_stmt(p);
+      return d;
+    default:
+      hk_error(t->loc, "expected a declaration, found %s", describe(t));
+  }
+}
+
+Unit *parse_unit(const char *file, const char *src, const char *name) {
+  Parser p = {0};
+  p.t = lex_all(file, src, &p.n);
+  p.file = file;
+  Unit *u = xcalloc(sizeof *u);
+  u->file = file;
+  u->name = name;
+  for (;;) {
+    while (cur(&p)->k == T_SEMI) next(&p);
+    if (cur(&p)->k == T_EOF) break;
+    VEC_PUSH(u->decls, parse_decl(&p));
+  }
+  return u;
+}
