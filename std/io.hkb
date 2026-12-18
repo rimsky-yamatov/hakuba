@@ -1,0 +1,22 @@
+// std/io - minimal output on top of the runtime helpers every Raicho
+// executable provides (rt_write / rt_exit).
+
+extern fn rt_write(fd: i64, p: *u8, n: i64) -> i64
+extern fn rt_exit(code: i64)
+
+fn write(fd: i64, s: []u8) {
+    rt_write(fd, s.ptr, s.len)
+}
+
+fn print(s: []u8) {
+    write(1, s)
+}
+
+fn println(s: []u8) {
+    write(1, s)
+    write(1, "\n")
+}
+
+fn exit(code: i64) {
+    rt_exit(code)
+}
