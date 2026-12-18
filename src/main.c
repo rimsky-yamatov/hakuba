@@ -42,7 +42,10 @@ static int write_cb(void *ctx, const void *d, size_t n) { return fwrite(d, 1, n,
 
 static void print_diags(const char *file, rch_diag_list *dl) {
   if (!dl) return;
+  bool verbose = getenv("HAKUBA_VERBOSE") != NULL;
   for (size_t i = 0; i < rch_v1_diag_count(dl); i++) {
+    /* warnings are dead code the optimiser removes; show them on request */
+    if (rch_v1_diag_severity(dl, i) != RCH_SEV_ERROR && !verbose) continue;
     uint32_t line = rch_v1_diag_line(dl, i);
     fprintf(stderr, "%s:", file);
     if (line) fprintf(stderr, "%u:%u:", line, rch_v1_diag_col(dl, i));
