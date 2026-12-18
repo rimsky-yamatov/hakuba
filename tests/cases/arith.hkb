@@ -1,0 +1,29 @@
+// out: 14
+// out: 2
+// out: 1
+// out: 6
+// out: 7
+// out: 5
+// out: 40
+// out: -3
+// out: -3
+// out: 3
+// out: 255
+// out: 1
+import "std/io"
+
+fn main() {
+    io.println_int(2 + 3 * 4)
+    io.println_int(17 / 7)
+    io.println_int(17 % 8)
+    io.println_int(6 & 14)
+    io.println_int(6 | 3)
+    io.println_int(6 ^ 3)
+    io.println_int(5 << 3)
+    io.println_int(-9 >> 2)
+    io.println_int(-7 / 2)
+    io.println_int(-7 % 4 + 6)
+    var b: u8 = 255
+    io.println_int(b as i64)
+    io.println_int(!false as i64)
+}
