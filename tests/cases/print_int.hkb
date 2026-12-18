@@ -1,0 +1,14 @@
+// out: 0
+// out: 7
+// out: -123
+// out: 9223372036854775807
+// out: -9223372036854775808
+import "std/io"
+
+fn main() {
+    io.println_int(0)
+    io.println_int(7)
+    io.println_int(-123)
+    io.println_int(9223372036854775807)
+    io.println_int(-9223372036854775807 - 1)
+}
