@@ -1,0 +1,18 @@
+// out: start
+// out: body
+// out: second
+// out: first
+// out: done
+import "std/io"
+
+fn work() {
+    defer io.println("first")
+    defer io.println("second")
+    io.println("body")
+}
+
+fn main() {
+    io.println("start")
+    work()
+    io.println("done")
+}
