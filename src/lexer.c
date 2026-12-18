@@ -122,7 +122,104 @@ static void lex_number(Lex *l) {
     adv(l);
   }
   if (!ndig) hk_error(loc, "missing digits in number literal");
+  /* fraction and exponent make it a float literal (decimal only) */
+  if (base == 10 && ((peekc(l, 0) == '.' && is_digit(peekc(l, 1))) || peekc(l, 0) == 'e' || peekc(l, 0) == 'E')) {
+    const char *start = l->p;
+    (void)start;
+    char buf[128];
+    int bn = snprintf(buf, sizeof buf, "%llu", (unsigned long long)v);
+    if (peekc(l, 0) == '.') {
+      buf[bn++] = (char)adv(l);
+      while (is_digit(peekc(l, 0)) || peekc(l, 0) == '_') {
+        int c = adv(l);
+        if (c != '_' && bn < 100) buf[bn++] = (char)c;
+      }
+    }
+    if (peekc(l, 0) == 'e' || peekc(l, 0) == 'E') {
+      buf[bn++] = (char)adv(l);
+      if (peekc(l, 0) == '+' || peekc(l, 0) == '-') buf[bn++] = (char)adv(l);
+      if (!is_digit(peekc(l, 0))) hk_error(loc, "missing exponent digits in float literal");
+      while (is_digit(peekc(l, 0)) && bn < 120) buf[bn++] = (char)adv(l);
+    }
+    buf[bn] = 0;
+    Token *t = emit(l, T_FLOAT, loc);
+    t->fval = strtod(buf, NULL);
+    return;
+  }
   Token *t = emit(l, T_INT, loc);
+  t->ival = v;
+}
+
+/* Decodes one escape sequence after a backslash; returns the byte value. */
+static int lex_escape(Lex *l) {
+  Loc loc = here(l);
+  int c = adv(l);
+  switch (c) {
+    case 'n': return '\n';
+    case 't': return '\t';
+    case 'r': return '\r';
+    case '0': return 0;
+    case '\\': return '\\';
+    case '\'': return '\'';
+    case '"': return '"';
+    case 'a': return 7;
+    case 'b': return 8;
+    case 'f': return 12;
+    case 'v': return 11;
+    case 'e': return 27;
+    case 'x': {
+      int h = digit_val(peekc(l, 0)), g = digit_val(peekc(l, 1));
+      if (h > 15 || g > 15) hk_error(loc, "invalid \\x escape");
+      adv(l); adv(l);
+      return h * 16 + g;
+    }
+    default: hk_error(loc, "unknown escape sequence '\\%c'", c ? c : '?');
+  }
+}
+
+static void lex_string(Lex *l) {
+  Loc loc = here(l);
+  adv(l); /* opening quote */
+  size_t cap = 32, n = 0;
+  char *buf = xmalloc(cap);
+  for (;;) {
+    int c = peekc(l, 0);
+    if (!c || c == '\n') hk_error(loc, "unterminated string literal");
+    adv(l);
+    if (c == '"') break;
+    if (c == '\\') c = lex_escape(l);
+    if (n + 1 >= cap) { cap *= 2; buf = xrealloc(buf, cap); }
+    buf[n++] = (char)c;
+  }
+  buf[n] = 0;
+  Token *t = emit(l, T_STRING, loc);
+  t->text = buf;
+  t->len = n;
+}
+
+/* A character literal is a Unicode code point (UTF-8 in the source). */
+static void lex_char(Lex *l) {
+  Loc loc = here(l);
+  adv(l);
+  int c = peekc(l, 0);
+  uint32_t v;
+  if (!c || c == '\n' || c == '\'') hk_error(loc, "empty or unterminated character literal");
+  adv(l);
+  if (c == '\\') v = (uint32_t)lex_escape(l);
+  else if (c < 0x80) v = (uint32_t)c;
+  else {
+    int extra = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : 1;
+    v = (uint32_t)c & (extra == 3 ? 0x07u : extra == 2 ? 0x0fu : 0x1fu);
+    while (extra--) {
+      int d = peekc(l, 0);
+      if ((d & 0xc0) != 0x80) hk_error(loc, "invalid UTF-8 in character literal");
+      v = (v << 6) | ((uint32_t)d & 0x3fu);
+      adv(l);
+    }
+  }
+  if (peekc(l, 0) != '\'') hk_error(loc, "character literal must hold one character");
+  adv(l);
+  Token *t = emit(l, T_CHAR, loc);
   t->ival = v;
 }
 
@@ -179,18 +276,39 @@ static bool lex_punct(Lex *l) {
   return false;
 }
 
+/* Go-style semicolon insertion: a newline ends a statement after a token
+ * that can end one. */
+static bool ends_statement(Tok k) {
+  switch (k) {
+    case T_IDENT: case T_INT: case T_FLOAT: case T_STRING: case T_CHAR:
+    case T_RPAREN: case T_RBRACK: case T_RBRACE: case K_RETURN: case K_BREAK:
+    case K_CONTINUE: case K_TRUE: case K_FALSE: case K_NIL:
+      return true;
+    default:
+      return false;
+  }
+}
+
+static void auto_semi(Lex *l, Loc loc) {
+  if (l->n && ends_statement(l->toks[l->n - 1].k)) emit(l, T_SEMI, loc)->autosemi = true;
+}
+
 Token *lex_all(const char *file, const char *src, int *ntok) {
   Lex L = {file, src, src, 1, 1, NULL, 0, 0};
   Lex *l = &L;
   for (;;) {
-    lex_skip_space(l);
+    Loc before = here(l);
+    if (lex_skip_space(l)) auto_semi(l, before);
     int c = peekc(l, 0);
     if (!c) break;
     if (is_ident_start(c)) { lex_ident(l); continue; }
     if (is_digit(c)) { lex_number(l); continue; }
+    if (c == '"') { lex_string(l); continue; }
+    if (c == '\'') { lex_char(l); continue; }
     if (lex_punct(l)) continue;
     hk_error(here(l), "unexpected character '%c'", c);
   }
+  auto_semi(l, here(l));
   emit(l, T_EOF, here(l));
   *ntok = l->n;
   return l->toks;
