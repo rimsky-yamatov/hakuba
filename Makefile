@@ -9,14 +9,25 @@ RCH     := third_party/raicho
 INC     := -Isrc -I$(RCH)/include
 LDLIBS  := -ldl -lpthread -lm
 
+STD     := $(wildcard std/*.hkb)
 SRC     := $(wildcard src/*.c)
-OBJ     := $(patsubst src/%.c,$(B)/%.o,$(SRC))
+OBJ     := $(patsubst src/%.c,$(B)/%.o,$(SRC)) $(B)/std_data.o
 
 .PHONY: all clean check
 all: $(B)/hakuba
 
 $(RCH)/build/libraicho.a:
 	$(MAKE) -C $(RCH) build/libraicho.a
+
+$(B)/embed: tools/embed.c
+	@mkdir -p $(B)
+	$(CC) -O1 $< -o $@
+
+$(B)/std_data.c: $(B)/embed $(STD)
+	$(B)/embed $(STD) > $@
+
+$(B)/std_data.o: $(B)/std_data.c src/hk.h
+	$(CC) $(CSTD) $(INC) $(CFLAGS) -c $< -o $@
 
 $(B)/%.o: src/%.c src/hk.h
 	@mkdir -p $(B)
