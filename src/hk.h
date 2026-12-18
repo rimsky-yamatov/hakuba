@@ -81,4 +81,117 @@ const char *tok_name(Tok k);
 /* Tokenise a whole source buffer; the result ends with T_EOF. */
 Token *lex_all(const char *file, const char *src, int *ntok);
 
+/* ------------------------------------------------------------------- AST */
+
+typedef struct TypeExpr TypeExpr;
+typedef struct Expr Expr;
+typedef struct Stmt Stmt;
+typedef struct Decl Decl;
+
+typedef struct { TypeExpr **p; int n, cap; } TypeExprVec;
+typedef struct { Expr **p; int n, cap; } ExprVec;
+typedef struct { Stmt **p; int n, cap; } StmtVec;
+typedef struct { Decl **p; int n, cap; } DeclVec;
+
+typedef enum { TE_NAME, TE_PTR, TE_ARRAY, TE_SLICE, TE_FN } TypeExprKind;
+
+struct TypeExpr {
+  TypeExprKind k;
+  Loc loc;
+  const char *mod;  /* TE_NAME: optional module qualifier */
+  const char *name; /* TE_NAME */
+  TypeExpr *elem;   /* TE_PTR, TE_ARRAY, TE_SLICE */
+  Expr *len;        /* TE_ARRAY: constant length expression */
+  TypeExprVec params; /* TE_FN */
+  TypeExpr *ret;      /* TE_FN: NULL = void */
+  bool variadic;      /* TE_FN */
+};
+
+typedef enum {
+  E_INT, E_FLOAT, E_BOOL, E_STR, E_CHAR, E_NIL, E_IDENT, E_UNARY, E_BINARY,
+  E_CALL, E_INDEX, E_SLICE, E_FIELD, E_CAST, E_STRUCTLIT, E_ARRAYLIT,
+  E_SIZEOF, E_ALIGNOF
+} ExprKind;
+
+typedef struct { const char *name; Expr *value; Loc loc; } FieldInit;
+typedef struct { FieldInit *p; int n, cap; } FieldInitVec;
+
+struct Expr {
+  ExprKind k;
+  Loc loc;
+  Tok op;            /* E_UNARY / E_BINARY: operator token */
+  Expr *x, *y, *z;   /* operands; E_INDEX: x[y]; E_SLICE: x[y:z] */
+  const char *name;  /* E_IDENT, E_FIELD */
+  uint64_t ival;     /* E_INT, E_CHAR, E_BOOL */
+  double fval;       /* E_FLOAT */
+  char *str;         /* E_STR bytes */
+  size_t slen;
+  ExprVec args;      /* E_CALL arguments, E_ARRAYLIT elements */
+  TypeExpr *type;    /* E_CAST target, E_STRUCTLIT / E_ARRAYLIT type, E_SIZEOF */
+  FieldInitVec fields; /* E_STRUCTLIT */
+};
+
+typedef enum {
+  S_EXPR, S_VAR, S_ASSIGN, S_IF, S_FOR, S_BREAK, S_CONTINUE, S_RETURN,
+  S_BLOCK, S_DEFER, S_SWITCH, S_CONST
+} StmtKind;
+
+typedef struct SwitchCase {
+  ExprVec values;   /* empty for default */
+  bool is_default;
+  StmtVec body;
+  Loc loc;
+} SwitchCase;
+typedef struct { SwitchCase *p; int n, cap; } SwitchCaseVec;
+
+struct Stmt {
+  StmtKind k;
+  Loc loc;
+  const char *name;   /* S_VAR / S_CONST */
+  TypeExpr *type;     /* S_VAR / S_CONST: optional declared type */
+  bool is_let;        /* S_VAR: immutable */
+  Expr *e;            /* S_EXPR, S_VAR/S_CONST init, S_RETURN value, S_DEFER call, S_SWITCH tag, S_IF/S_FOR cond, S_ASSIGN lhs */
+  Expr *rhs;          /* S_ASSIGN */
+  Tok op;             /* S_ASSIGN: T_ASSIGN or an op-assign token */
+  Stmt *init, *post;  /* S_FOR */
+  Stmt *then, *els;   /* S_IF; S_FOR body in then */
+  StmtVec stmts;      /* S_BLOCK */
+  SwitchCaseVec cases;
+};
+
+typedef struct Param { const char *name; TypeExpr *type; Loc loc; } Param;
+typedef struct { Param *p; int n, cap; } ParamVec;
+typedef struct Field { const char *name; TypeExpr *type; Loc loc; } Field;
+typedef struct { Field *p; int n, cap; } FieldVec;
+typedef struct Member { const char *name; Expr *value; Loc loc; } Member;
+typedef struct { Member *p; int n, cap; } MemberVec;
+
+typedef enum { D_FN, D_STRUCT, D_ENUM, D_CONST, D_VAR, D_TYPE, D_IMPORT } DeclKind;
+
+struct Decl {
+  DeclKind k;
+  Loc loc;
+  const char *name;
+  bool is_extern;
+  bool variadic;
+  ParamVec params;       /* D_FN */
+  TypeExpr *ret;         /* D_FN result (NULL = void); D_ENUM underlying; D_CONST/D_VAR/D_TYPE type */
+  Stmt *body;            /* D_FN: block, NULL for extern */
+  FieldVec fields;       /* D_STRUCT */
+  MemberVec members;     /* D_ENUM */
+  Expr *value;           /* D_CONST / D_VAR initialiser */
+  const char *path;      /* D_IMPORT */
+  const char *alias;     /* D_IMPORT */
+  void *sem;             /* filled in by the checker */
+};
+
+typedef struct Unit {
+  const char *file;
+  const char *name;  /* module name: file stem */
+  DeclVec decls;
+} Unit;
+
+/* Parse one source file into a Unit. `name` is the module name. */
+Unit *parse_unit(const char *file, const char *src, const char *name);
+
 #endif /* HK_H */
