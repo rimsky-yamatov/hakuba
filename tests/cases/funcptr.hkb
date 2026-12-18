@@ -1,0 +1,16 @@
+// out: 9
+// out: 16
+// out: 5
+import "std/io"
+
+fn sq(x: i64) -> i64 { return x * x }
+fn twice(f: fn(i64) -> i64, x: i64) -> i64 { return f(f(x)) }
+fn inc(x: i64) -> i64 { return x + 1 }
+
+fn main() {
+    f := sq
+    io.println_int(f(3))
+    io.println_int(twice(sq, 2))
+    var g: fn(i64) -> i64 = inc
+    io.println_int(g(4))
+}
