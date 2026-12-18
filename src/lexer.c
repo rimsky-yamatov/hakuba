@@ -126,12 +126,57 @@ static void lex_number(Lex *l) {
   t->ival = v;
 }
 
-static void lex_skip_space(Lex *l) {
+/* Skips blanks and comments. Returns true if a newline was crossed. */
+static bool lex_skip_space(Lex *l) {
+  bool nl = false;
   for (;;) {
     int c = peekc(l, 0);
     if (c == ' ' || c == '\t' || c == '\r') adv(l);
-    else break;
+    else if (c == '\n') { nl = true; adv(l); }
+    else if (c == '/' && peekc(l, 1) == '/') {
+      while (peekc(l, 0) && peekc(l, 0) != '\n') adv(l);
+    } else if (c == '/' && peekc(l, 1) == '*') {
+      Loc loc = here(l);
+      adv(l); adv(l);
+      for (;;) {
+        if (!peekc(l, 0)) hk_error(loc, "unterminated block comment");
+        if (peekc(l, 0) == '*' && peekc(l, 1) == '/') { adv(l); adv(l); break; }
+        if (peekc(l, 0) == '\n') nl = true;
+        adv(l);
+      }
+    } else break;
   }
+  return nl;
+}
+
+/* Operators and punctuation, longest match first. */
+static const struct { const char *s; Tok k; } puncts[] = {
+  {"<<=", T_SHL_ASSIGN}, {">>=", T_SHR_ASSIGN}, {"...", T_ELLIPSIS},
+  {"->", T_ARROW}, {":=", T_DEFINE}, {"<<", T_SHL}, {">>", T_SHR},
+  {"&&", T_ANDAND}, {"||", T_OROR}, {"==", T_EQ}, {"!=", T_NE}, {"<=", T_LE},
+  {">=", T_GE}, {"+%", T_PLUSW}, {"-%", T_MINUSW}, {"*%", T_STARW},
+  {"+|", T_PLUSS}, {"-|", T_MINUSS}, {"*|", T_STARS}, {"+=", T_ADD_ASSIGN},
+  {"-=", T_SUB_ASSIGN}, {"*=", T_MUL_ASSIGN}, {"/=", T_DIV_ASSIGN},
+  {"%=", T_REM_ASSIGN}, {"&=", T_AND_ASSIGN}, {"|=", T_OR_ASSIGN},
+  {"^=", T_XOR_ASSIGN}, {"(", T_LPAREN}, {")", T_RPAREN}, {"{", T_LBRACE},
+  {"}", T_RBRACE}, {"[", T_LBRACK}, {"]", T_RBRACK}, {",", T_COMMA},
+  {":", T_COLON}, {".", T_DOT}, {"=", T_ASSIGN}, {"+", T_PLUS}, {"-", T_MINUS},
+  {"*", T_STAR}, {"/", T_SLASH}, {"%", T_PERCENT}, {"&", T_AMP}, {"|", T_PIPE},
+  {"^", T_CARET}, {"~", T_TILDE}, {"!", T_BANG}, {"<", T_LT}, {">", T_GT},
+  {";", T_SEMI},
+};
+
+static bool lex_punct(Lex *l) {
+  for (size_t i = 0; i < sizeof puncts / sizeof *puncts; i++) {
+    size_t n = strlen(puncts[i].s);
+    if (!strncmp(l->p, puncts[i].s, n)) {
+      Loc loc = here(l);
+      for (size_t k = 0; k < n; k++) adv(l);
+      emit(l, puncts[i].k, loc);
+      return true;
+    }
+  }
+  return false;
 }
 
 Token *lex_all(const char *file, const char *src, int *ntok) {
@@ -141,9 +186,9 @@ Token *lex_all(const char *file, const char *src, int *ntok) {
     lex_skip_space(l);
     int c = peekc(l, 0);
     if (!c) break;
-    if (c == '\n') { adv(l); continue; }
     if (is_ident_start(c)) { lex_ident(l); continue; }
     if (is_digit(c)) { lex_number(l); continue; }
+    if (lex_punct(l)) continue;
     hk_error(here(l), "unexpected character '%c'", c);
   }
   emit(l, T_EOF, here(l));
