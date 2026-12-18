@@ -511,3 +511,250 @@ static Val emit_cast(Val v, Type *to, Loc loc) {
   }
   hk_error(loc, "cannot convert %s to %s", type_str(from), type_str(to));
 }
+
+/* ------------------------------------------------------ string literals */
+
+static Map str_pool; /* bytes -> Sym-like index holder */
+static int nstr;
+
+static uint32_t string_global(const char *s, size_t n) {
+  /* the pool key embeds the length so strings with NULs stay distinct */
+  char *key = xmalloc(n + 24);
+  int h = snprintf(key, 24, "%zu:", n);
+  memcpy(key + h, s, n);
+  key[h + n] = 0;
+  uint32_t *g = map_get(&str_pool, key);
+  if (g) return *g;
+  g = xmalloc(sizeof *g);
+  *g = rch_v1_global_new(M, xasprintf("str.%d", nstr++), n ? n : 1, 1);
+  rch_v1_global_set_attrs(M, *g, RCH_VIS_DEFAULT, RCH_LINK_INTERNAL, RCH_DLL_NONE, RCH_GF_CONST);
+  rch_v1_global_set_init(M, *g, n ? s : "", n ? n : 1);
+  map_put(&str_pool, key, g);
+  return *g;
+}
+
+/* ----------------------------------------------------------- expressions */
+
+static Val gen_expr(Expr *e);
+static rch_val gen_addr(Expr *e, Type **ty, bool for_write);
+
+static Sym *module_sym(Expr *x, const char *name) {
+  /* `mod.name` where `mod` is an import (and not shadowed by a local) */
+  if (x->k != E_IDENT || find_local(x->name) || lookup_sym(CM, x->name)) return NULL;
+  Sym *ms = map_get(&CM->imports, x->name);
+  if (!ms) return NULL;
+  Sym *s = lookup_sym(ms->mod, name);
+  if (!s) hk_error(x->loc, "module '%s' has no member '%s'", x->name, name);
+  return s;
+}
+
+static Val sym_value(Sym *s, Loc loc) {
+  Type *t = sym_type(s);
+  switch (s->k) {
+    case SYM_CONST:
+      return v_const(s->cv);
+    case SYM_FN: {
+      rch_val a = rch_v1_globaladdr(B(), rch_v1_sym_func(s->idx));
+      return v_reg(t, a);
+    }
+    case SYM_GLOBAL: {
+      rch_val a = rch_v1_globaladdr(B(), rch_v1_sym_global(s->idx));
+      return load_from(t, a);
+    }
+    case SYM_TYPE:
+      hk_error(loc, "type '%s' used as a value", s->name);
+    default:
+      hk_error(loc, "'%s' is not a value", s->name);
+  }
+}
+
+static Val local_value(Local *l) {
+  if (l->is_const) return v_const(l->cv);
+  rch_val a = l->by_ptr ? l->ptr : rch_v1_slotaddr(B(), l->slot);
+  return load_from(l->ty, a);
+}
+
+static Val gen_ident(Expr *e) {
+  Local *l = find_local(e->name);
+  if (l) return local_value(l);
+  Sym *s = lookup_sym(CM, e->name);
+  if (s) return sym_value(s, e->loc);
+  hk_error(e->loc, "undefined name '%s'", e->name);
+}
+
+/* An enum member such as Color.Red, if `e` is one. */
+static bool enum_member(Expr *e, Val *out) {
+  if (e->k != E_FIELD || e->x->k != E_IDENT || find_local(e->x->name)) return false;
+  Sym *base = lookup_sym(CM, e->x->name);
+  if (!base || base->k != SYM_TYPE) return false;
+  sym_type(base);
+  Sym *m = map_get(&base->members, e->name);
+  if (!m) {
+    if (base->ty && base->ty->is_enum) hk_error(e->loc, "enum '%s' has no member '%s'", base->name, e->name);
+    return false;
+  }
+  *out = v_const(m->cv);
+  return true;
+}
+
+/* Address of the aggregate designated by `x`; one pointer level is followed. */
+static rch_val obj_addr(Expr *x, Type **ty, bool for_write) {
+  bool lv = x->k == E_IDENT || x->k == E_FIELD || x->k == E_INDEX || (x->k == E_UNARY && x->op == T_STAR);
+  if (lv) {
+    Val ev;
+    if (x->k == E_FIELD && enum_member(x, &ev)) hk_error(x->loc, "enum member used as an object");
+    if (x->k == E_IDENT && !find_local(x->name)) {
+      Sym *s = lookup_sym(CM, x->name);
+      if (!s || s->k != SYM_GLOBAL) goto rvalue;
+    }
+    if (x->k == E_FIELD) {
+      Sym *ms = module_sym(x->x, x->name);
+      if (ms && ms->k != SYM_GLOBAL) goto rvalue;
+    }
+    rch_val a = gen_addr(x, ty, for_write);
+    if ((*ty)->k == TY_PTR && (*ty)->elem->k == TY_STRUCT) {
+      rch_val p = load_scalar(*ty, a);
+      *ty = complete((*ty)->elem);
+      return p;
+    }
+    return a;
+  }
+rvalue:;
+  Val v = gen_expr(x);
+  if (v.k == V_MEM) { *ty = v.ty; return v.v; }
+  if (v.k == V_REG && v.ty->k == TY_PTR && v.ty->elem->k == TY_STRUCT) {
+    *ty = complete(v.ty->elem);
+    return v.v;
+  }
+  hk_error(x->loc, "%s has no fields or elements", type_str(v.ty));
+}
+
+static void check_mutable(Expr *e) {
+  while (e->k == E_FIELD || e->k == E_INDEX) {
+    if (e->k == E_FIELD && module_sym(e->x, e->name)) return;
+    e = e->x;
+  }
+  if (e->k == E_IDENT) {
+    Local *l = find_local(e->name);
+    if (l && l->is_let) hk_error(e->loc, "cannot modify '%s': it was declared with 'let'", e->name);
+    if (!l) {
+      Sym *s = lookup_sym(CM, e->name);
+      if (s && s->k == SYM_CONST) hk_error(e->loc, "cannot modify constant '%s'", e->name);
+    }
+  }
+}
+
+/* Address of an element/field/variable. For slices and arrays `*ty` is the
+ * element type of the designated element. */
+static rch_val gen_addr(Expr *e, Type **ty, bool for_write) {
+  switch (e->k) {
+    case E_IDENT: {
+      Local *l = find_local(e->name);
+      if (l) {
+        if (l->is_const) hk_error(e->loc, "cannot take the address of constant '%s'", e->name);
+        if (for_write) check_mutable(e);
+        *ty = l->ty;
+        return l->by_ptr ? l->ptr : rch_v1_slotaddr(B(), l->slot);
+      }
+      Sym *s = lookup_sym(CM, e->name);
+      if (s && s->k == SYM_GLOBAL) {
+        *ty = sym_type(s);
+        return rch_v1_globaladdr(B(), rch_v1_sym_global(s->idx));
+      }
+      if (!s) hk_error(e->loc, "undefined name '%s'", e->name);
+      hk_error(e->loc, "cannot take the address of '%s'", e->name);
+    }
+    case E_FIELD: {
+      Sym *ms = module_sym(e->x, e->name);
+      if (ms) {
+        if (ms->k != SYM_GLOBAL) hk_error(e->loc, "cannot take the address of '%s.%s'", e->x->name, e->name);
+        *ty = sym_type(ms);
+        return rch_v1_globaladdr(B(), rch_v1_sym_global(ms->idx));
+      }
+      if (for_write) check_mutable(e);
+      Type *ot;
+      rch_val base = obj_addr(e->x, &ot, for_write);
+      if (ot->k == TY_SLICE) {
+        if (!strcmp(e->name, "ptr")) { *ty = type_ptr(ot->elem); return base; }
+        if (!strcmp(e->name, "len")) { *ty = ty_i64; return ptr_off(base, 8); }
+        hk_error(e->loc, "slices have fields 'ptr' and 'len', not '%s'", e->name);
+      }
+      if (ot->k != TY_STRUCT) hk_error(e->loc, "%s has no field '%s'", type_str(ot), e->name);
+      complete(ot);
+      SField *f = struct_field(ot, e->name);
+      if (!f) hk_error(e->loc, "struct '%s' has no field '%s'", ot->name, e->name);
+      *ty = f->ty;
+      return ptr_off(base, f->off);
+    }
+    case E_INDEX: {
+      if (for_write) check_mutable(e);
+      /* pointer indexing is unchecked */
+      Val bv;
+      Type *bt;
+      rch_val base;
+      rch_val len = 0;
+      bool has_len = false;
+      bool lv = e->x->k == E_IDENT || e->x->k == E_FIELD || e->x->k == E_INDEX || (e->x->k == E_UNARY && e->x->op == T_STAR);
+      if (lv) {
+        Type *ot;
+        Val ev;
+        bool is_ptr_val = false;
+        if (e->x->k == E_FIELD && enum_member(e->x, &ev)) hk_error(e->x->loc, "cannot index an enum member");
+        rch_val a = gen_addr(e->x, &ot, for_write);
+        if (ot->k == TY_PTR) { is_ptr_val = true; base = load_scalar(ot, a); bt = ot; }
+        else { bt = ot; base = a; }
+        (void)is_ptr_val;
+      } else {
+        bv = gen_expr(e->x);
+        bt = bv.ty;
+        base = bv.v;
+        if (bv.k == V_CONST) hk_error(e->loc, "cannot index a constant");
+      }
+      rch_val data;
+      Type *et;
+      if (bt->k == TY_ARRAY) { data = base; et = bt->elem; len = iconst(RCH_I64, bt->len); has_len = true; }
+      else if (bt->k == TY_SLICE) {
+        data = load_scalar(type_ptr(bt->elem), base);
+        len = load_scalar(ty_i64, ptr_off(base, 8));
+        has_len = true;
+        et = bt->elem;
+      } else if (bt->k == TY_PTR) { data = base; et = bt->elem; }
+      else hk_error(e->loc, "cannot index %s", type_str(bt));
+      if (et == ty_void) hk_error(e->loc, "cannot index a pointer to void");
+      complete(et);
+      Val iv = gen_expr(e->y);
+      Type *it = iv.k == V_CONST ? ty_i64 : iv.ty;
+      if (iv.k == V_CONST && (iv.c.k != CV_INT || iv.c.i < 0)) hk_error(e->y->loc, "index must be a non-negative integer");
+      if (iv.k == V_CONST && bt->k == TY_ARRAY && iv.c.i >= bt->len) hk_error(e->y->loc, "index %lld is out of range for %s", (long long)iv.c.i, type_str(bt));
+      if (it->k != TY_INT) hk_error(e->y->loc, "index must be an integer, not %s", type_str(it));
+      rch_val idx = iv.k == V_CONST ? iconst(RCH_I64, iv.c.i) : iv.v;
+      if (it->bits < 64) idx = rch_v1_conv(B(), it->sign ? RCH_OP_SEXT : RCH_OP_ZEXT, RCH_I64, idx);
+      if (has_len && opts.bounds && !(iv.k == V_CONST && bt->k == TY_ARRAY)) {
+        rch_val inb = rch_v1_binop(B(), RCH_OP_ULT, RCH_I64, idx, len);
+        trap_if(rch_v1_binop(B(), RCH_OP_XOR, RCH_I8, inb, iconst(RCH_I8, 1)), TRAP_BOUNDS);
+      }
+      *ty = et;
+      rch_val off = et->size == 1 ? idx : rch_v1_binop(B(), RCH_OP_MUL, RCH_I64, idx, iconst(RCH_I64, et->size));
+      return rch_v1_ptradd(B(), data, off);
+    }
+    case E_UNARY:
+      if (e->op == T_STAR) {
+        Val p = gen_expr(e->x);
+        if (p.ty->k != TY_PTR) hk_error(e->loc, "cannot dereference %s", type_str(p.ty));
+        if (p.ty->elem == ty_void) hk_error(e->loc, "cannot dereference a pointer to void");
+        *ty = complete(p.ty->elem);
+        return reg_of(p, e->loc);
+      }
+      break;
+    default:
+      break;
+  }
+  /* aggregate rvalues (calls, literals) can be addressed as temporaries */
+  Val v = gen_expr(e);
+  if (v.k == V_MEM) {
+    if (for_write) hk_error(e->loc, "cannot assign to this expression");
+    *ty = v.ty;
+    return v.v;
+  }
+  hk_error(e->loc, "cannot take the address of this expression");
+}
