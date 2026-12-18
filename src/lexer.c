@@ -1,0 +1,152 @@
+/* lexer.c - turns Hakuba source into tokens */
+#include "hk.h"
+
+typedef struct Lex {
+  const char *file, *src, *p;
+  int line, col;
+  Token *toks;
+  int n, cap;
+} Lex;
+
+static const struct { const char *s; Tok k; } keywords[] = {
+  {"fn", K_FN}, {"var", K_VAR}, {"let", K_LET}, {"const", K_CONST},
+  {"struct", K_STRUCT}, {"enum", K_ENUM}, {"type", K_TYPE}, {"if", K_IF},
+  {"else", K_ELSE}, {"for", K_FOR}, {"break", K_BREAK},
+  {"continue", K_CONTINUE}, {"return", K_RETURN}, {"extern", K_EXTERN},
+  {"import", K_IMPORT}, {"defer", K_DEFER}, {"switch", K_SWITCH},
+  {"case", K_CASE}, {"default", K_DEFAULT}, {"as", K_AS}, {"true", K_TRUE},
+  {"false", K_FALSE}, {"nil", K_NIL}, {"sizeof", K_SIZEOF},
+  {"alignof", K_ALIGNOF},
+};
+
+static const char *tok_names[T_COUNT] = {
+  [T_EOF] = "end of file", [T_IDENT] = "identifier", [T_INT] = "integer",
+  [T_FLOAT] = "float", [T_STRING] = "string", [T_CHAR] = "character",
+  [T_SEMI] = "';'", [K_FN] = "'fn'", [K_VAR] = "'var'", [K_LET] = "'let'",
+  [K_CONST] = "'const'", [K_STRUCT] = "'struct'", [K_ENUM] = "'enum'",
+  [K_TYPE] = "'type'", [K_IF] = "'if'", [K_ELSE] = "'else'", [K_FOR] = "'for'",
+  [K_BREAK] = "'break'", [K_CONTINUE] = "'continue'", [K_RETURN] = "'return'",
+  [K_EXTERN] = "'extern'", [K_IMPORT] = "'import'", [K_DEFER] = "'defer'",
+  [K_SWITCH] = "'switch'", [K_CASE] = "'case'", [K_DEFAULT] = "'default'",
+  [K_AS] = "'as'", [K_TRUE] = "'true'", [K_FALSE] = "'false'", [K_NIL] = "'nil'",
+  [K_SIZEOF] = "'sizeof'", [K_ALIGNOF] = "'alignof'",
+  [T_LPAREN] = "'('", [T_RPAREN] = "')'", [T_LBRACE] = "'{'", [T_RBRACE] = "'}'",
+  [T_LBRACK] = "'['", [T_RBRACK] = "']'", [T_COMMA] = "','", [T_COLON] = "':'",
+  [T_DOT] = "'.'", [T_ELLIPSIS] = "'...'", [T_ARROW] = "'->'", [T_ASSIGN] = "'='",
+  [T_DEFINE] = "':='", [T_PLUS] = "'+'", [T_MINUS] = "'-'", [T_STAR] = "'*'",
+  [T_SLASH] = "'/'", [T_PERCENT] = "'%'", [T_AMP] = "'&'", [T_PIPE] = "'|'",
+  [T_CARET] = "'^'", [T_TILDE] = "'~'", [T_BANG] = "'!'", [T_SHL] = "'<<'",
+  [T_SHR] = "'>>'", [T_ANDAND] = "'&&'", [T_OROR] = "'||'", [T_EQ] = "'=='",
+  [T_NE] = "'!='", [T_LT] = "'<'", [T_LE] = "'<='", [T_GT] = "'>'", [T_GE] = "'>='",
+  [T_PLUSW] = "'+%'", [T_MINUSW] = "'-%'", [T_STARW] = "'*%'",
+  [T_PLUSS] = "'+|'", [T_MINUSS] = "'-|'", [T_STARS] = "'*|'",
+  [T_ADD_ASSIGN] = "'+='", [T_SUB_ASSIGN] = "'-='", [T_MUL_ASSIGN] = "'*='",
+  [T_DIV_ASSIGN] = "'/='", [T_REM_ASSIGN] = "'%='", [T_AND_ASSIGN] = "'&='",
+  [T_OR_ASSIGN] = "'|='", [T_XOR_ASSIGN] = "'^='", [T_SHL_ASSIGN] = "'<<='",
+  [T_SHR_ASSIGN] = "'>>='",
+};
+
+const char *tok_name(Tok k) { return tok_names[k] ? tok_names[k] : "?"; }
+
+static Loc here(Lex *l) { return (Loc){l->file, l->line, l->col}; }
+
+static int peekc(Lex *l, int off) { return (unsigned char)l->p[off]; }
+
+static int adv(Lex *l) {
+  int c = (unsigned char)*l->p;
+  if (!c) return 0;
+  l->p++;
+  if (c == '\n') { l->line++; l->col = 1; }
+  else l->col++;
+  return c;
+}
+
+static Token *emit(Lex *l, Tok k, Loc loc) {
+  if (l->n == l->cap) {
+    l->cap = l->cap ? l->cap * 2 : 256;
+    l->toks = xrealloc(l->toks, sizeof(Token) * (size_t)l->cap);
+  }
+  Token *t = &l->toks[l->n++];
+  memset(t, 0, sizeof *t);
+  t->k = k;
+  t->loc = loc;
+  return t;
+}
+
+static bool is_ident_start(int c) { return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= 0x80; }
+static bool is_digit(int c) { return c >= '0' && c <= '9'; }
+static bool is_ident_char(int c) { return is_ident_start(c) || is_digit(c); }
+
+static void lex_ident(Lex *l) {
+  Loc loc = here(l);
+  const char *s = l->p;
+  while (is_ident_char(peekc(l, 0))) adv(l);
+  size_t n = (size_t)(l->p - s);
+  for (size_t i = 0; i < sizeof keywords / sizeof *keywords; i++)
+    if (strlen(keywords[i].s) == n && !memcmp(keywords[i].s, s, n)) {
+      emit(l, keywords[i].k, loc);
+      return;
+    }
+  Token *t = emit(l, T_IDENT, loc);
+  t->text = xstrndup(s, n);
+  t->len = n;
+}
+
+static int digit_val(int c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return 99;
+}
+
+static void lex_number(Lex *l) {
+  Loc loc = here(l);
+  int base = 10;
+  if (peekc(l, 0) == '0') {
+    int c = peekc(l, 1);
+    if (c == 'x' || c == 'X') base = 16;
+    else if (c == 'b' || c == 'B') base = 2;
+    else if (c == 'o' || c == 'O') base = 8;
+    if (base != 10) { adv(l); adv(l); }
+  }
+  uint64_t v = 0;
+  int ndig = 0;
+  for (;;) {
+    int c = peekc(l, 0);
+    if (c == '_') { adv(l); continue; }
+    int d = digit_val(c);
+    if (d >= base) break;
+    if (v > (UINT64_MAX - (uint64_t)d) / (uint64_t)base) hk_error(loc, "integer literal overflows 64 bits");
+    v = v * (uint64_t)base + (uint64_t)d;
+    ndig++;
+    adv(l);
+  }
+  if (!ndig) hk_error(loc, "missing digits in number literal");
+  Token *t = emit(l, T_INT, loc);
+  t->ival = v;
+}
+
+static void lex_skip_space(Lex *l) {
+  for (;;) {
+    int c = peekc(l, 0);
+    if (c == ' ' || c == '\t' || c == '\r') adv(l);
+    else break;
+  }
+}
+
+Token *lex_all(const char *file, const char *src, int *ntok) {
+  Lex L = {file, src, src, 1, 1, NULL, 0, 0};
+  Lex *l = &L;
+  for (;;) {
+    lex_skip_space(l);
+    int c = peekc(l, 0);
+    if (!c) break;
+    if (c == '\n') { adv(l); continue; }
+    if (is_ident_start(c)) { lex_ident(l); continue; }
+    if (is_digit(c)) { lex_number(l); continue; }
+    hk_error(here(l), "unexpected character '%c'", c);
+  }
+  emit(l, T_EOF, here(l));
+  *ntok = l->n;
+  return l->toks;
+}
