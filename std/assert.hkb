@@ -1,0 +1,27 @@
+// std/assert - runtime checks that stop the program.
+
+import "std/io"
+
+// Prints the message to standard error and traps.
+fn panic(msg: []u8) {
+    io.eprint("panic: ")
+    io.eprintln(msg)
+    trap()
+}
+
+fn assert(cond: bool, msg: []u8) {
+    if !cond { panic(msg) }
+}
+
+fn assert_eq(got: i64, want: i64, msg: []u8) {
+    if got != want {
+        io.eprint("assertion failed: ")
+        io.eprintln(msg)
+        io.eprint("  got  ")
+        io.eprint("")
+        io.print_int(got)
+        io.eprint("\n  want ")
+        io.print_int(want)
+        trap()
+    }
+}
