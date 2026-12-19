@@ -53,3 +53,12 @@ fn println_int(v: i64) {
 fn print_bool(b: bool) {
     if b { print("true") } else { print("false") }
 }
+
+fn eprint(s: []u8) {
+    write(2, s)
+}
+
+fn eprintln(s: []u8) {
+    write(2, s)
+    write(2, "\n")
+}
