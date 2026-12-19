@@ -1,0 +1,53 @@
+// std/mem - a bump allocator over a static heap, and byte-slice helpers.
+
+const heap_size = 1 << 20
+
+var heap: [heap_size]u8
+var top: i64
+
+// Returns n bytes of zeroed memory aligned to 16, or traps when the heap is exhausted.
+fn alloc(n: i64) -> *u8 {
+    size := (n + 15) & ~15
+    if n < 0 || top + size > heap_size { trap() }
+    p := &heap[top]
+    top += size
+    return p
+}
+
+// Releases everything allocated so far (the heap is not zeroed again).
+fn reset() {
+    top = 0
+}
+
+fn used() -> i64 {
+    return top
+}
+
+// Copies min(len(dst), len(src)) bytes and returns the count.
+fn copy(dst: []u8, src: []u8) -> i64 {
+    n := dst.len
+    if src.len < n { n = src.len }
+    for i in 0..n { dst[i] = src[i] }
+    return n
+}
+
+fn zero(dst: []u8) {
+    for i in 0..dst.len { dst[i] = 0 }
+}
+
+fn fill(dst: []u8, b: u8) {
+    for i in 0..dst.len { dst[i] = b }
+}
+
+fn eq(a: []u8, b: []u8) -> bool {
+    if a.len != b.len { return false }
+    for i in 0..a.len {
+        if a[i] != b[i] { return false }
+    }
+    return true
+}
+
+// A freshly allocated byte slice of length n.
+fn bytes(n: i64) -> []u8 {
+    return slice(alloc(n), n)
+}
