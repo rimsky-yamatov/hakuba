@@ -1,0 +1,84 @@
+// std/str - helpers for byte strings ([]u8).
+
+fn is_digit(c: u8) -> bool { return c >= '0' && c <= '9' }
+
+fn is_upper(c: u8) -> bool { return c >= 'A' && c <= 'Z' }
+
+fn is_lower(c: u8) -> bool { return c >= 'a' && c <= 'z' }
+
+fn is_alpha(c: u8) -> bool { return is_upper(c) || is_lower(c) }
+
+fn is_space(c: u8) -> bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+
+fn to_upper(c: u8) -> u8 {
+    if is_lower(c) { return c - 32 }
+    return c
+}
+
+fn to_lower(c: u8) -> u8 {
+    if is_upper(c) { return c + 32 }
+    return c
+}
+
+fn eq(a: []u8, b: []u8) -> bool {
+    if a.len != b.len { return false }
+    for i in 0..a.len {
+        if a[i] != b[i] { return false }
+    }
+    return true
+}
+
+fn starts_with(s: []u8, prefix: []u8) -> bool {
+    if prefix.len > s.len { return false }
+    return eq(s[0:prefix.len], prefix)
+}
+
+fn ends_with(s: []u8, suffix: []u8) -> bool {
+    if suffix.len > s.len { return false }
+    return eq(s[s.len - suffix.len:], suffix)
+}
+
+// Index of the first occurrence of sub in s, or -1.
+fn find(s: []u8, sub: []u8) -> i64 {
+    if sub.len > s.len { return -1 }
+    last := s.len - sub.len
+    for i in 0..=last {
+        if eq(s[i:i + sub.len], sub) { return i }
+    }
+    return -1
+}
+
+fn contains(s: []u8, sub: []u8) -> bool {
+    return find(s, sub) >= 0
+}
+
+fn trim(s: []u8) -> []u8 {
+    var a: i64 = 0
+    var b = s.len
+    for a < b && is_space(s[a]) { a += 1 }
+    for b > a && is_space(s[b - 1]) { b -= 1 }
+    return s[a:b]
+}
+
+// Parses an optionally signed decimal number. Returns false on bad input or overflow.
+fn parse_int(s: []u8, out: *i64) -> bool {
+    var i: i64 = 0
+    var neg = false
+    if s.len > 0 && (s[0] == '-' || s[0] == '+') {
+        neg = s[0] == '-'
+        i = 1
+    }
+    if i >= s.len { return false }
+    var v: i64 = 0
+    for i < s.len {
+        c := s[i]
+        if !is_digit(c) { return false }
+        d := (c - '0') as i64
+        if v > (9223372036854775807 - d) / 10 { return false }
+        v = v * 10 + d
+        i += 1
+    }
+    if neg { v = -v }
+    *out = v
+    return true
+}
