@@ -1,0 +1,6 @@
+// error: cannot modify constant
+const s = "abc"
+fn main() -> i32 {
+    s = "x"
+    return 0
+}
