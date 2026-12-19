@@ -550,6 +550,7 @@ static uint32_t string_global(const char *s, size_t n) {
 /* ----------------------------------------------------------- expressions */
 
 static Val gen_expr(Expr *e);
+static Val gen_expr_hint(Expr *e, Type *want);
 static rch_val gen_addr(Expr *e, Type **ty, bool for_write);
 
 static Sym *module_sym(Expr *x, const char *name) {
@@ -939,7 +940,7 @@ static Val gen_call(Expr *e) {
   for (int i = 0; i < nargs; i++) {
     if (n >= 78) hk_error(loc, "too many arguments");
     Expr *ae = (i == 0 && has_self) ? callee : e->args.p[i - (has_self ? 1 : 0)];
-    Val v = (i == 0 && has_self) ? selfv : gen_expr(ae);
+    Val v = (i == 0 && has_self) ? selfv : gen_expr_hint(ae, i < ft->nparams ? ft->params[i] : NULL);
     if (i < ft->nparams) {
       Type *pt = ft->params[i];
       v = coerce(v, pt, ae->loc, "argument");
@@ -1093,8 +1094,38 @@ static Val gen_ptr_arith(Tok op, Val p, Val n, Loc loc) {
   return v_reg(p.ty, rch_v1_ptradd(B(), reg_of(p, loc), off));
 }
 
+static bool is_tuple(Type *t) { return t->k == TY_STRUCT && !t->decl && t->name && t->name[0] == '('; }
+
+/* (a, b, ...) built element by element; `want` (optional) supplies the element types. */
+static Val gen_tuple(Expr *e, Type *want) {
+  int n = e->args.n;
+  if (want && (!is_tuple(want) || want->nfields != n)) want = NULL;
+  Val *vals = xmalloc(sizeof(Val) * (size_t)n);
+  Type **ts = xmalloc(sizeof(Type *) * (size_t)n);
+  for (int i = 0; i < n; i++) {
+    Val v = gen_expr(e->args.p[i]);
+    if (v.k == V_NONE) hk_error(e->args.p[i]->loc, "this expression has no value");
+    v = want ? coerce(v, want->fields[i].ty, e->args.p[i]->loc, "tuple element") : settle(v, e->args.p[i]->loc);
+    vals[i] = v;
+    ts[i] = v.ty;
+  }
+  Type *tt = want ? want : type_tuple(ts, n);
+  rch_val a = temp_addr(tt);
+  zero_mem(a, tt->size); /* padding must be defined: the whole tuple gets copied around */
+  for (int i = 0; i < n; i++) store_val(tt->fields[i].ty, ptr_off(a, tt->fields[i].off), vals[i], e->args.p[i]->loc);
+  return v_mem(tt, a);
+}
+
+/* gen_expr with a type hint for tuple literals. */
+static Val gen_expr_hint(Expr *e, Type *want) {
+  if (e->k == E_TUPLE) return gen_tuple(e, want);
+  return gen_expr(e);
+}
+
 static Val gen_expr(Expr *e) {
   switch (e->k) {
+    case E_TUPLE:
+      return gen_tuple(e, NULL);
     case E_INT: {
       ConstVal c = const_of_int((int64_t)e->ival, ty_ilit);
       c.big = e->ival > (uint64_t)INT64_MAX;
@@ -1225,7 +1256,7 @@ static void gen_var(Stmt *s) {
   Val v = {0};
   bool has = s->e != NULL;
   if (has) {
-    v = gen_expr(s->e);
+    v = gen_expr_hint(s->e, t);
     if (v.k == V_NONE) hk_error(s->e->loc, "this expression has no value");
     if (t) v = coerce(v, t, s->e->loc, "declaration");
     else {
@@ -1280,6 +1311,57 @@ static void gen_assign(Stmt *s) {
   else r = emit_binary(op, cur, rhs, s->loc);
   r = coerce(r, t, s->loc, "assignment");
   store_scalar(t, a, reg_of(r, s->loc));
+}
+
+/* a, b := f()   a, b = b, a */
+static void gen_destruct(Stmt *s) {
+  int n = s->lhs.n;
+  Val *vals = xmalloc(sizeof(Val) * (size_t)n);
+  Type **ts = xmalloc(sizeof(Type *) * (size_t)n);
+  if (s->e->k == E_TUPLE) { /* parallel evaluation of the right-hand sides */
+    if (s->e->args.n != n) hk_error(s->loc, "%d names but %d values", n, s->e->args.n);
+    for (int i = 0; i < n; i++) {
+      Val v = gen_expr(s->e->args.p[i]);
+      if (v.k == V_NONE) hk_error(s->e->args.p[i]->loc, "this expression has no value");
+      v = settle(v, s->e->args.p[i]->loc);
+      if (type_is_aggregate(v.ty)) { /* snapshot, so a later assignment cannot change it */
+        rch_val tmp = temp_addr(v.ty);
+        copy_mem(tmp, v.v, v.ty->size);
+        v = v_mem(v.ty, tmp);
+      } else if (v.k == V_REG) {
+        rch_val tmp = rch_v1_slotaddr(B(), new_slot(v.ty));
+        store_scalar(v.ty, tmp, v.v);
+        v = v_reg(v.ty, load_scalar(v.ty, tmp));
+      }
+      vals[i] = v;
+      ts[i] = v.ty;
+    }
+  } else {
+    Val t = gen_expr(s->e);
+    if (t.k != V_MEM || !is_tuple(t.ty) || t.ty->nfields != n)
+      hk_error(s->e->loc, "cannot unpack %s into %d names", type_str(t.ty), n);
+    for (int i = 0; i < n; i++) {
+      SField *f = &t.ty->fields[i];
+      vals[i] = load_from(f->ty, ptr_off(t.v, f->off));
+      ts[i] = f->ty;
+    }
+  }
+  for (int i = 0; i < n; i++) {
+    Expr *l = s->lhs.p[i];
+    bool blank = l->k == E_IDENT && !strcmp(l->name, "_");
+    if (s->op == T_DEFINE) {
+      if (l->k != E_IDENT) hk_error(l->loc, "the left side of ':=' must be names");
+      if (blank) continue;
+      Local *lc = add_local(l->loc, l->name, ts[i]);
+      lc->slot = new_slot(ts[i]);
+      store_val(ts[i], rch_v1_slotaddr(B(), lc->slot), vals[i], l->loc);
+    } else {
+      if (blank) continue;
+      Type *t;
+      rch_val a = gen_addr(l, &t, true);
+      store_val(t, a, coerce(vals[i], t, l->loc, "assignment"), l->loc);
+    }
+  }
 }
 
 static void gen_if(Stmt *s) {
@@ -1449,7 +1531,7 @@ static void gen_return(Stmt *s) {
     return;
   }
   if (!s->e) hk_error(s->loc, "missing return value");
-  Val v = coerce(gen_expr(s->e), F.ret, s->e->loc, "return");
+  Val v = coerce(gen_expr_hint(s->e, F.ret), F.ret, s->e->loc, "return");
   if (type_is_aggregate(F.ret)) {
     copy_mem(load_scalar(type_ptr(F.ret), rch_v1_slotaddr(B(), F.sret_slot)), v.v, F.ret->size);
     emit_defers(0);
@@ -1537,6 +1619,7 @@ static void gen_stmt(Stmt *s) {
     case S_IF: gen_if(s); break;
     case S_FOR: gen_for(s); break;
     case S_RANGE: gen_range(s); break;
+    case S_DESTRUCT: gen_destruct(s); break;
     case S_BREAK: case S_CONTINUE: gen_jump(s); break;
     case S_RETURN: gen_return(s); break;
     case S_BLOCK:
