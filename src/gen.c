@@ -735,7 +735,8 @@ static rch_val gen_addr(Expr *e, Type **ty, bool for_write) {
       complete(et);
       Val iv = gen_expr(e->y);
       Type *it = iv.k == V_CONST ? ty_i64 : iv.ty;
-      if (iv.k == V_CONST && (iv.c.k != CV_INT || iv.c.i < 0)) hk_error(e->y->loc, "index must be a non-negative integer");
+      if (iv.k == V_CONST && iv.c.k != CV_INT) hk_error(e->y->loc, "index must be an integer, not %s", what_val(iv));
+      if (iv.k == V_CONST && iv.c.i < 0) hk_error(e->y->loc, "index must not be negative");
       if (iv.k == V_CONST && bt->k == TY_ARRAY && iv.c.i >= bt->len) hk_error(e->y->loc, "index %lld is out of range for %s", (long long)iv.c.i, type_str(bt));
       if (it->k != TY_INT) hk_error(e->y->loc, "index must be an integer, not %s", type_str(it));
       rch_val idx = iv.k == V_CONST ? iconst(RCH_I64, iv.c.i) : iv.v;
