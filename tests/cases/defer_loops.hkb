@@ -1,0 +1,42 @@
+// out: iter 0
+// out: cleanup
+// out: iter 1
+// out: cleanup
+// out: iter 2
+// out: cleanup
+// out: early
+// out: cleanup A
+// out: inner
+// out: cleanup B
+// out: cleanup A
+// out: 7
+import "std/io"
+
+fn loops() {
+    for i in 0..4 {
+        defer io.println("cleanup")
+        io.print("iter ")
+        io.println_int(i)
+        if i == 2 { break }
+        if i == 1 { continue }
+    }
+}
+
+fn early(skip: bool) -> i64 {
+    defer io.println("cleanup A")
+    if skip {
+        io.println("early")
+        return 1
+    }
+    {
+        defer io.println("cleanup B")
+        io.println("inner")
+    }
+    return 7
+}
+
+fn main() {
+    loops()
+    early(true)
+    io.println_int(early(false))
+}
