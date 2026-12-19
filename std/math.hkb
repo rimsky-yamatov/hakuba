@@ -1,0 +1,91 @@
+// std/math - integer and floating point helpers.
+
+const pi = 3.14159265358979323846
+const e = 2.71828182845904523536
+
+fn min(a: i64, b: i64) -> i64 {
+    if a < b { return a }
+    return b
+}
+
+fn max(a: i64, b: i64) -> i64 {
+    if a > b { return a }
+    return b
+}
+
+fn clamp(x: i64, lo: i64, hi: i64) -> i64 {
+    if x < lo { return lo }
+    if x > hi { return hi }
+    return x
+}
+
+// Absolute value; traps for the most negative number, like any other overflow.
+fn abs(x: i64) -> i64 {
+    if x < 0 { return -x }
+    return x
+}
+
+fn gcd(a: i64, b: i64) -> i64 {
+    var x = abs(a)
+    var y = abs(b)
+    for y != 0 {
+        t := x % y
+        x = y
+        y = t
+    }
+    return x
+}
+
+fn lcm(a: i64, b: i64) -> i64 {
+    if a == 0 || b == 0 { return 0 }
+    return abs(a / gcd(a, b) * b)
+}
+
+// base to the power exp for exp >= 0, by repeated squaring.
+fn ipow(base: i64, exp: i64) -> i64 {
+    var r: i64 = 1
+    var b = base
+    var n = exp
+    for n > 0 {
+        if n & 1 == 1 { r *= b }
+        n >>= 1
+        if n > 0 { b *= b }
+    }
+    return r
+}
+
+fn fmin(a: f64, b: f64) -> f64 {
+    if a < b { return a }
+    return b
+}
+
+fn fmax(a: f64, b: f64) -> f64 {
+    if a > b { return a }
+    return b
+}
+
+fn fpow(base: f64, exp: i64) -> f64 {
+    var r = 1.0
+    var n = exp
+    var b = base
+    if n < 0 {
+        b = 1.0 / b
+        n = -n
+    }
+    for n > 0 {
+        if n & 1 == 1 { r *= b }
+        b *= b
+        n >>= 1
+    }
+    return r
+}
+
+fn is_prime(n: i64) -> bool {
+    if n < 2 { return false }
+    var d: i64 = 2
+    for d * d <= n {
+        if n % d == 0 { return false }
+        d += 1
+    }
+    return true
+}
