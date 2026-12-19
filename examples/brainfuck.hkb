@@ -1,0 +1,44 @@
+// A Brainfuck interpreter; the program below prints "Hello World!".
+// out: Hello World!
+import "std/io"
+
+const tape_size = 30000
+
+fn run(code: []u8) {
+    var tape: [tape_size]u8
+    var ptr: i64 = 0
+    var pc: i64 = 0
+    for pc < code.len {
+        switch code[pc] {
+        case '>': ptr += 1
+        case '<': ptr -= 1
+        case '+': tape[ptr] +%= 1
+        case '-': tape[ptr] -%= 1
+        case '.': io.write(1, tape[ptr:ptr + 1])
+        case '[':
+            if tape[ptr] == 0 {
+                var depth: i64 = 1
+                for depth > 0 {
+                    pc += 1
+                    if code[pc] == '[' { depth += 1 }
+                    if code[pc] == ']' { depth -= 1 }
+                }
+            }
+        case ']':
+            if tape[ptr] != 0 {
+                var depth: i64 = 1
+                for depth > 0 {
+                    pc -= 1
+                    if code[pc] == ']' { depth += 1 }
+                    if code[pc] == '[' { depth -= 1 }
+                }
+            }
+        default:
+        }
+        pc += 1
+    }
+}
+
+fn main() {
+    run("++++++++[>++++[>++>+++>+++>+<<<<-]>+>+>->>+[<]<-]>>.>---.+++++++..+++.>>.<-.<.+++.------.--------.>>+.>++.\n")
+}
