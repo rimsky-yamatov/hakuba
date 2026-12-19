@@ -1,0 +1,31 @@
+// Prime factorisation by trial division.
+// out: 71 839 1471 6857
+// out: 2 2 2 3 5
+// out: 97
+import "std/io"
+
+fn factor(n: u64) {
+    var x = n
+    var first = true
+    var d: u64 = 2
+    for d * d <= x {
+        for x % d == 0 {
+            if !first { io.print(" ") }
+            first = false
+            io.print_uint(d)
+            x /= d
+        }
+        d += 1
+    }
+    if x > 1 {
+        if !first { io.print(" ") }
+        io.print_uint(x)
+    }
+    io.println("")
+}
+
+fn main() {
+    factor(600851475143)
+    factor(120)
+    factor(97)
+}
