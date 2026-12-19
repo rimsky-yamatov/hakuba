@@ -1,0 +1,15 @@
+// Prints its command line arguments, separated by spaces.
+// no-interp
+// args: hello brave world
+// out: hello brave world
+import "std/io"
+import "std/os"
+
+fn main(argc: i32, argv: **u8) -> i32 {
+    for i in 1..argc {
+        if i > 1 { io.print(" ") }
+        io.print(os.arg(argv, i))
+    }
+    io.println("")
+    return 0
+}
