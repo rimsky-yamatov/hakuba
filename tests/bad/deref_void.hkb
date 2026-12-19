@@ -1,0 +1,5 @@
+// error: cannot dereference a pointer to void
+fn main() -> i32 {
+    var p: *void = nil
+    return *p
+}
