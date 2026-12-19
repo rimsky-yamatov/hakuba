@@ -175,6 +175,7 @@ struct Decl {
   const char *name;
   bool is_extern;
   bool variadic;
+  TypeExpr *recv;        /* D_FN: receiver type for methods (params[0] is the receiver) */
   ParamVec params;       /* D_FN */
   TypeExpr *ret;         /* D_FN result (NULL = void); D_ENUM underlying; D_CONST/D_VAR/D_TYPE type */
   Stmt *body;            /* D_FN: block, NULL for extern */
@@ -309,6 +310,7 @@ bool const_unary(Loc loc, Tok op, ConstVal x, ConstVal *out);
 bool const_cast(ConstVal x, Type *t, ConstVal *out);
 bool cv_fits(ConstVal v, Type *t);
 Sym *lookup_sym(Mod *m, const char *name);
+Sym *decl_sym(Mod *m, Decl *d);
 Type *sym_type(Sym *s);
 void declare_module(Mod *m);
 

@@ -595,6 +595,16 @@ static Decl *parse_fn(Parser *p, bool is_extern) {
   Token *kw = expect(p, K_FN);
   Decl *d = new_decl(D_FN, kw->loc);
   d->is_extern = is_extern;
+  if (cur(p)->k == T_LPAREN) { /* method: fn (self: *T) name(...) */
+    if (is_extern) hk_error(cur(p)->loc, "an extern function cannot be a method");
+    next(p);
+    Token *rn = expect(p, T_IDENT);
+    expect(p, T_COLON);
+    Param rp = {rn->text, parse_type(p), rn->loc};
+    VEC_PUSH(d->params, rp);
+    d->recv = rp.type;
+    expect(p, T_RPAREN);
+  }
   d->name = expect(p, T_IDENT)->text;
   parse_params(p, d);
   if (accept(p, T_ARROW)) d->ret = parse_type(p);
