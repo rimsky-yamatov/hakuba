@@ -1,0 +1,6 @@
+// exit: 132
+fn shl(a: u32, n: u32) -> u32 { return a << n }
+
+fn main() -> i32 {
+    return shl(1, 32) as i32
+}
