@@ -593,10 +593,12 @@ static Val gen_ident(Expr *e) {
   hk_error(e->loc, "undefined name '%s'", e->name);
 }
 
-/* An enum member such as Color.Red, if `e` is one. */
+/* An enum member such as Color.Red or mod.Color.Red, if `e` is one. */
 static bool enum_member(Expr *e, Val *out) {
-  if (e->k != E_FIELD || e->x->k != E_IDENT || find_local(e->x->name)) return false;
-  Sym *base = lookup_sym(CM, e->x->name);
+  if (e->k != E_FIELD) return false;
+  Sym *base = NULL;
+  if (e->x->k == E_IDENT && !find_local(e->x->name)) base = lookup_sym(CM, e->x->name);
+  else if (e->x->k == E_FIELD) base = module_sym(e->x->x, e->x->name);
   if (!base || base->k != SYM_TYPE) return false;
   sym_type(base);
   Sym *m = map_get(&base->members, e->name);
