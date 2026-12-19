@@ -1,0 +1,49 @@
+// out: 3 1
+// out: 1
+// out: 0
+// out: 7
+// out: 5 3
+// out: 2 1
+// out: 11
+// out: 20
+import "std/io"
+
+fn divmod(a: i64, b: i64) -> (i64, i64) {
+    return a / b, a % b
+}
+
+fn find(xs: []i64, want: i64) -> (i64, bool) {
+    for i, x in xs {
+        if x == want { return i, true }
+    }
+    return -1, false
+}
+
+fn pair() -> (i64, f64) { return 5, 2.5 }
+
+fn main() {
+    q, r := divmod(10, 3)
+    io.print_int(q)
+    io.print(" ")
+    io.println_int(r)
+    xs := []i64{4, 5, 6}
+    i, ok := find(xs, 5)
+    io.println_int(i)
+    _, ok2 := find(xs, 9)
+    io.println_int(ok2 as i64)
+    t := divmod(22, 3)
+    io.println_int(t.0)
+    var a: i64 = 3
+    var b: i64 = 5
+    a, b = b, a
+    io.print_int(a)
+    io.print(" ")
+    io.println_int(b)
+    m := (1, 2)
+    io.print_int(m.1)
+    io.print(" ")
+    io.println_int(m.0)
+    p, f := pair()
+    io.println_int(p + 6)
+    io.println_int((f * 8.0) as i64)
+}
