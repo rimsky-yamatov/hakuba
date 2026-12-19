@@ -41,6 +41,7 @@ typedef struct Local {
 typedef struct Loop {
   Blk *brk, *cont; /* cont == NULL for a switch */
   int defer_mark;
+  const char *label;
 } Loop;
 
 typedef struct Scope { int nlocals, ndefers; } Scope;
@@ -1413,9 +1414,9 @@ static void gen_if(Stmt *s) {
   if (s->init) scope_pop();
 }
 
-static void push_loop(Blk *brk, Blk *cont) {
+static void push_loop(Blk *brk, Blk *cont, const char *label) {
   if (F.nloops == 64) hk_error(F.loc, "loops are nested too deeply");
-  F.loops[F.nloops++] = (Loop){brk, cont, F.ndefers};
+  F.loops[F.nloops++] = (Loop){brk, cont, F.ndefers, label};
 }
 
 static void gen_for(Stmt *s) {
@@ -1428,7 +1429,7 @@ static void gen_for(Stmt *s) {
   if (s->e) brif(cond_reg(s->e), body, end);
   else br(body, NULL, 0);
   blk_start(body);
-  push_loop(end, post);
+  push_loop(end, post, s->label);
   gen_stmt(s->then);
   F.nloops--;
   br_open(post);
@@ -1494,7 +1495,7 @@ static void gen_range(Stmt *s) {
   rch_val ok = rch_v1_binop(B(), s->op == T_DOTDOTEQ ? le : lt, type_ir(ct), cv, lv);
   brif(ok, body, end);
   blk_start(body);
-  push_loop(end, post);
+  push_loop(end, post, s->label);
   scope_push();
   rch_val cur_i = load_scalar(ct, rch_v1_slotaddr(B(), cnt->slot));
   if (s->op || !s->name2) {
@@ -1546,11 +1547,15 @@ static void gen_jump(Stmt *s) {
   bool is_break = s->k == S_BREAK;
   for (int i = F.nloops - 1; i >= 0; i--) {
     Loop *l = &F.loops[i];
-    if (!is_break && !l->cont) continue; /* continue skips enclosing switches */
+    if (s->label) {
+      if (!l->label || strcmp(l->label, s->label)) continue;
+      if (!is_break && !l->cont) hk_error(s->loc, "'continue %s' needs a loop, but '%s' labels a switch", s->label, s->label);
+    } else if (!is_break && !l->cont) continue; /* continue skips enclosing switches */
     emit_defers(l->defer_mark);
     br(is_break ? l->brk : l->cont, NULL, 0);
     return;
   }
+  if (s->label) hk_error(s->loc, "no enclosing loop or switch is labelled '%s'", s->label);
   hk_error(s->loc, "'%s' outside of a loop%s", is_break ? "break" : "continue", is_break ? " or switch" : "");
 }
 
@@ -1627,7 +1632,7 @@ static void gen_switch(Stmt *s) {
     }
     br(dblk, NULL, 0);
   }
-  push_loop(end, NULL);
+  push_loop(end, NULL, s->label);
   for (int i = 0; i < nc; i++) {
     blk_start(bodies[i]);
     scope_push();
