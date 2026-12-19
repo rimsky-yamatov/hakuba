@@ -1,0 +1,39 @@
+// Quicksort on a slice of integers.
+// out: 1 2 3 5 8 9 12 40
+import "std/io"
+
+fn swap(a: []i64, i: i64, j: i64) {
+    t := a[i]
+    a[i] = a[j]
+    a[j] = t
+}
+
+fn partition(a: []i64) -> i64 {
+    pivot := a[a.len - 1]
+    var store: i64 = 0
+    for i in 0..a.len - 1 {
+        if a[i] < pivot {
+            swap(a, i, store)
+            store += 1
+        }
+    }
+    swap(a, store, a.len - 1)
+    return store
+}
+
+fn quicksort(a: []i64) {
+    if a.len < 2 { return }
+    p := partition(a)
+    quicksort(a[0:p])
+    quicksort(a[p + 1:])
+}
+
+fn main() {
+    var data = [8]i64{9, 3, 40, 1, 12, 5, 2, 8}
+    quicksort(data[:])
+    for i, x in data {
+        if i > 0 { io.print(" ") }
+        io.print_int(x)
+    }
+    io.println("")
+}
