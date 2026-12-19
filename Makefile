@@ -13,11 +13,16 @@ STD     := $(wildcard std/*.hkb)
 SRC     := $(wildcard src/*.c)
 OBJ     := $(patsubst src/%.c,$(B)/%.o,$(SRC)) $(B)/std_data.o
 
-.PHONY: all clean check
+.PHONY: all clean check rcc
 all: $(B)/hakuba
 
 check: $(B)/hakuba
 	HK=$(B)/hakuba tests/run.sh
+	HK=$(B)/hakuba tests/targets.sh
+
+# The C front end used by --link FILE.c (needs the nested submodule: git submodule update --init --recursive)
+rcc:
+	$(MAKE) -C third_party/rcc
 
 $(RCH)/build/libraicho.a:
 	$(MAKE) -C $(RCH) build/libraicho.a

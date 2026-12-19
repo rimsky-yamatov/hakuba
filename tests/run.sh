@@ -31,6 +31,10 @@ for f in tests/cases/*.hkb tests/interop/*.hkb examples/*.hkb; do
     links=""
     for l in $(sed -n 's,^// link: *,,p' "$f"); do links="$links --link $(dirname "$f")/$l"; done
     [ -n "$links" ] && [ "$mode" = interp ] && continue   # C code cannot run in the interpreter
+    # C inputs need the rcc front end; skip politely when it has not been built
+    if echo "$links" | grep -q '\.c' && [ ! -x third_party/rcc/build/rcc ] && [ -z "$HAKUBA_RCC" ]; then
+      printf 'skip %s: rcc is not built (make rcc)\n' "$name"; continue
+    fi
     args=$(sed -n 's,^// args: *,,p' "$f" | head -1)
     [ -n "$args" ] && args="-- $args"
     "$HK" run "$f" $flag $links $args > "$tmp/got.out" 2> "$tmp/got.err"
