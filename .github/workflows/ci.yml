@@ -1,0 +1,22 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Build compiler and C front end
+        run: |
+          make -j"$(nproc)"
+          make -j"$(nproc)" rcc
+      - name: Tests (native and reference interpreter)
+        run: HK_INTERP=1 HK=build/hakuba tests/run.sh
+      - name: Cross-compilation matrix
+        run: HK=build/hakuba tests/targets.sh
