@@ -271,6 +271,14 @@ Type *resolve_type(Mod *m, TypeExpr *te) {
       if (c.i < 0) hk_error(te->loc, "array length must not be negative");
       return type_array(e, c.i);
     }
+    case TE_TUPLE: {
+      Type **es = xmalloc(sizeof(Type *) * (size_t)te->params.n);
+      for (int i = 0; i < te->params.n; i++) {
+        es[i] = complete(resolve_type(m, te->params.p[i]));
+        if (es[i] == ty_void) hk_error(te->loc, "a tuple element cannot be void");
+      }
+      return type_tuple(es, te->params.n);
+    }
     case TE_FN: {
       Type **ps = xmalloc(sizeof(Type *) * (size_t)(te->params.n + 1));
       for (int i = 0; i < te->params.n; i++) ps[i] = resolve_type(m, te->params.p[i]);
