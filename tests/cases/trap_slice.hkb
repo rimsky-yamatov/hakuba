@@ -1,0 +1,7 @@
+// exit: 132
+fn main() -> i32 {
+    var a: [4]u8
+    var n: i64 = 9
+    s := a[1:n]
+    return len(s) as i32
+}
