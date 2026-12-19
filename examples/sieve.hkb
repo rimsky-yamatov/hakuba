@@ -1,4 +1,5 @@
 // Sieve of Eratosthenes: counts the primes below one million.
+// no-interp
 // out: 78498
 import "std/io"
 

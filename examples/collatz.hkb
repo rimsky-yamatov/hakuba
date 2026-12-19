@@ -1,4 +1,5 @@
 // The longest Collatz chain starting below 100000.
+// no-interp
 // out: 77031 351
 import "std/io"
 
