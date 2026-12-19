@@ -1,0 +1,42 @@
+// A singly linked list on the bump allocator.
+// out: 3 2 1
+// out: 6
+import "std/io"
+import "std/mem"
+
+struct Node {
+    value: i64
+    next: *Node
+}
+
+fn push(head: *Node, v: i64) -> *Node {
+    n := mem.alloc(sizeof(Node)) as *Node
+    n.value = v
+    n.next = head
+    return n
+}
+
+fn sum(head: *Node) -> i64 {
+    var total: i64 = 0
+    var p = head
+    for p != nil {
+        total += p.value
+        p = p.next
+    }
+    return total
+}
+
+fn main() {
+    var head: *Node = nil
+    for v in 1..=3 { head = push(head, v) }
+    var p = head
+    var first = true
+    for p != nil {
+        if !first { io.print(" ") }
+        first = false
+        io.print_int(p.value)
+        p = p.next
+    }
+    io.println("")
+    io.println_int(sum(head))
+}
