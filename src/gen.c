@@ -876,6 +876,8 @@ static Val gen_call(Expr *e) {
   Expr *callee = e->x;
   Sym *target = NULL;
   Val fnval = {0};
+  Val selfv = {0};
+  bool has_self = false;
   Type *ft;
   if (callee->k == E_IDENT && !find_local(callee->name)) {
     Sym *s = lookup_sym(CM, callee->name);
@@ -888,11 +890,34 @@ static Val gen_call(Expr *e) {
     }
   } else if (callee->k == E_FIELD) {
     Sym *s = module_sym(callee->x, callee->name);
+    Val ev;
     if (s && s->k == SYM_FN) target = s;
+    else if (!s && !enum_member(callee, &ev)) {
+      /* x.name(...): a function-pointer field, or a method of x's struct type */
+      Type *ot;
+      rch_val base = obj_addr(callee->x, &ot, false);
+      if (ot->k != TY_STRUCT) hk_error(callee->loc, "%s has no methods", type_str(ot));
+      complete(ot);
+      SField *f = struct_field(ot, callee->name);
+      if (f) {
+        fnval = load_from(f->ty, ptr_off(base, f->off));
+      } else {
+        Sym *ms = lookup_sym(ot->mod, xasprintf("%s.%s", ot->name, callee->name));
+        if (!ms) hk_error(callee->loc, "struct '%s' has no field or method '%s'", ot->name, callee->name);
+        target = ms;
+        Type *mt = sym_type(ms);
+        if (mt->nparams < 1) hk_error(callee->loc, "method '%s' has no receiver", callee->name);
+        Type *rt = mt->params[0];
+        if (rt->k == TY_PTR && rt->elem == ot) selfv = v_reg(rt, base);
+        else if (rt == ot) selfv = v_mem(ot, base);
+        else hk_error(callee->loc, "method '%s' has receiver %s, not %s", callee->name, type_str(rt), type_str(ot));
+        has_self = true;
+      }
+    }
   }
   if (target) ft = sym_type(target);
   else {
-    fnval = gen_expr(callee);
+    if (fnval.k == V_NONE) fnval = gen_expr(callee);
     if (fnval.ty->k != TY_FN) hk_error(callee->loc, "cannot call a value of type %s", type_str(fnval.ty));
     ft = fnval.ty;
   }
@@ -901,8 +926,9 @@ static Val gen_call(Expr *e) {
       if (type_is_aggregate(ft->params[i])) hk_error(loc, "extern function '%s' cannot take aggregates by value", target->name);
     if (type_is_aggregate(ft->ret)) hk_error(loc, "extern function '%s' cannot return an aggregate", target->name);
   }
-  if (e->args.n < ft->nparams || (!ft->variadic && e->args.n > ft->nparams))
-    hk_error(loc, "wrong number of arguments: expected %d, got %d", ft->nparams, e->args.n);
+  int nargs = e->args.n + (has_self ? 1 : 0);
+  if (nargs < ft->nparams || (!ft->variadic && nargs > ft->nparams))
+    hk_error(loc, "wrong number of arguments: expected %d, got %d", ft->nparams - (has_self ? 1 : 0), e->args.n);
   rch_val args[80];
   size_t n = 0;
   rch_val sret_addr = 0;
@@ -910,10 +936,10 @@ static Val gen_call(Expr *e) {
     sret_addr = temp_addr(ft->ret);
     args[n++] = sret_addr;
   }
-  for (int i = 0; i < e->args.n; i++) {
+  for (int i = 0; i < nargs; i++) {
     if (n >= 78) hk_error(loc, "too many arguments");
-    Expr *ae = e->args.p[i];
-    Val v = gen_expr(ae);
+    Expr *ae = (i == 0 && has_self) ? callee : e->args.p[i - (has_self ? 1 : 0)];
+    Val v = (i == 0 && has_self) ? selfv : gen_expr(ae);
     if (i < ft->nparams) {
       Type *pt = ft->params[i];
       v = coerce(v, pt, ae->loc, "argument");
@@ -1700,7 +1726,7 @@ rch_module *gen_program(ModVec *mods) {
     Mod *m = mods->p[i];
     for (int j = 0; j < m->u->decls.n; j++) {
       Decl *d = m->u->decls.p[j];
-      if (d->k == D_FN) create_function(lookup_sym(m, d->name), &externs);
+      if (d->k == D_FN) create_function(decl_sym(m, d), &externs);
       else if (d->k == D_VAR) create_global(lookup_sym(m, d->name));
     }
   }
@@ -1714,7 +1740,7 @@ rch_module *gen_program(ModVec *mods) {
     CM = mods->p[i];
     for (int j = 0; j < CM->u->decls.n; j++) {
       Decl *d = CM->u->decls.p[j];
-      if (d->k == D_FN && !d->is_extern) gen_function(lookup_sym(CM, d->name));
+      if (d->k == D_FN && !d->is_extern) gen_function(decl_sym(CM, d));
     }
   }
   if (have_init) gen_init_function();
