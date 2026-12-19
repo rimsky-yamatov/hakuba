@@ -1,0 +1,20 @@
+// A module imported by tests/cases/import_local.hkb.
+
+const answer = 42
+
+struct Pair { a, b: i64 }
+
+enum Mode { Fast, Slow }
+
+var calls: i64
+
+fn add(x: i64, y: i64) -> i64 {
+    calls += 1
+    return x + y
+}
+
+fn swap(p: Pair) -> Pair {
+    return Pair{ a: p.b, b: p.a }
+}
+
+fn count() -> i64 { return calls }

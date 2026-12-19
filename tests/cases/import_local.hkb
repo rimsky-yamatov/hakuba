@@ -1,0 +1,19 @@
+// out: 42
+// out: 7
+// out: 2
+// out: 1
+// out: 2
+// out: 1
+import "std/io"
+import "lib/helper"
+
+fn main() {
+    io.println_int(helper.answer)
+    io.println_int(helper.add(3, 4))
+    p := helper.swap(helper.Pair{ a: 1, b: 2 })
+    io.println_int(p.a)
+    io.println_int(helper.Mode.Slow as i64)
+    helper.add(0, 0)
+    io.println_int(helper.count())
+    io.println_int(helper.calls - 1)
+}
