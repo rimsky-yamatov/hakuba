@@ -1,0 +1,56 @@
+// std/fmt - number formatting that goes beyond integers.
+
+import "std/io"
+
+// Writes x with the given number of decimals (0..9), rounding half away from zero.
+fn print_f64(x: f64, decimals: i64) {
+    if x != x {
+        io.print("nan")
+        return
+    }
+    v := x
+    if v < 0.0 {
+        io.print("-")
+        v = -v
+    }
+    if v > 1.0e18 {
+        io.print("inf")
+        return
+    }
+    scale := 1.0
+    for i in 0..decimals { scale *= 10.0 }
+    r := floor(v * scale + 0.5)
+    whole := (r / scale) as u64
+    frac := (r - (whole as f64) * scale) as u64
+    io.print_uint(whole)
+    if decimals > 0 {
+        io.print(".")
+        var digits: [9]u8
+        var f = frac
+        for k := decimals - 1; k >= 0; k -= 1 {
+            digits[k] = (f % 10) as u8 + '0'
+            f /= 10
+        }
+        io.write(1, digits[0:decimals])
+    }
+}
+
+fn println_f64(x: f64, decimals: i64) {
+    print_f64(x, decimals)
+    io.print("\n")
+}
+
+// Hexadecimal, lower case, no prefix.
+fn print_hex(v: u64) {
+    var buf: [16]u8
+    var i: i64 = 16
+    var u = v
+    for {
+        i -= 1
+        d := (u & 15) as u8
+        if d < 10 { buf[i] = d + '0' } else { buf[i] = d - 10 + 'a' }
+        u >>= 4
+        if u == 0 { break }
+    }
+    io.write(1, buf[i:16])
+}
