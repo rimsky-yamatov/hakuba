@@ -88,6 +88,13 @@ static TypeExpr *parse_type(Parser *p) {
       }
       te->elem = parse_type(p);
       return te;
+    case T_LPAREN:
+      next(p);
+      te->k = TE_TUPLE;
+      do { VEC_PUSH(te->params, parse_type(p)); } while (accept(p, T_COMMA));
+      if (te->params.n < 2) hk_error(t->loc, "a tuple type needs at least two elements");
+      expect(p, T_RPAREN);
+      return te;
     case K_FN:
       next(p);
       te->k = TE_FN;
@@ -252,6 +259,12 @@ static Expr *parse_primary(Parser *p) {
       bool save = p->nostruct;
       p->nostruct = false;
       e = parse_expr(p);
+      if (cur(p)->k == T_COMMA) { /* (a, b, ...) */
+        Expr *tup = new_expr(E_TUPLE, t->loc);
+        VEC_PUSH(tup->args, e);
+        while (accept(p, T_COMMA)) VEC_PUSH(tup->args, parse_expr(p));
+        e = tup;
+      }
       p->nostruct = save;
       expect(p, T_RPAREN);
       return e;
@@ -302,7 +315,8 @@ static Expr *parse_postfix(Parser *p) {
       next(p);
       Expr *e = new_expr(E_FIELD, t->loc);
       e->x = x;
-      e->name = expect(p, T_IDENT)->text;
+      if (cur(p)->k == T_INT) e->name = xasprintf("_%llu", (unsigned long long)next(p)->ival); /* t.0 */
+      else e->name = expect(p, T_IDENT)->text;
       x = e;
     } else if (t->k == T_LBRACE && at_struct_lit(p, x)) {
       x = parse_struct_lit(p, x);
@@ -377,6 +391,23 @@ static Stmt *parse_simple(Parser *p) {
   Loc loc = cur(p)->loc;
   Expr *e = parse_expr(p);
   Token *t = cur(p);
+  if (t->k == T_COMMA) { /* a, b := f()   or   a, b = b, a */
+    Stmt *s = new_stmt(S_DESTRUCT, loc);
+    VEC_PUSH(s->lhs, e);
+    while (accept(p, T_COMMA)) VEC_PUSH(s->lhs, parse_expr(p));
+    Token *op = cur(p);
+    if (op->k != T_DEFINE && op->k != T_ASSIGN) hk_error(op->loc, "expected ':=' or '=' after the list of names, found %s", describe(op));
+    next(p);
+    s->op = op->k;
+    s->e = parse_expr(p);
+    if (cur(p)->k == T_COMMA) { /* a, b = x, y */
+      Expr *tup = new_expr(E_TUPLE, s->e->loc);
+      VEC_PUSH(tup->args, s->e);
+      while (accept(p, T_COMMA)) VEC_PUSH(tup->args, parse_expr(p));
+      s->e = tup;
+    }
+    return s;
+  }
   if (t->k == T_DEFINE) {
     if (e->k != E_IDENT) hk_error(e->loc, "the left side of ':=' must be a name");
     next(p);
@@ -526,7 +557,15 @@ static Stmt *parse_stmt(Parser *p) {
     case K_RETURN:
       next(p);
       s = new_stmt(S_RETURN, t->loc);
-      if (cur(p)->k != T_SEMI && cur(p)->k != T_RBRACE) s->e = parse_expr(p);
+      if (cur(p)->k != T_SEMI && cur(p)->k != T_RBRACE) {
+        s->e = parse_expr(p);
+        if (cur(p)->k == T_COMMA) { /* return a, b */
+          Expr *tup = new_expr(E_TUPLE, s->e->loc);
+          VEC_PUSH(tup->args, s->e);
+          while (accept(p, T_COMMA)) VEC_PUSH(tup->args, parse_expr(p));
+          s->e = tup;
+        }
+      }
       end_stmt(p);
       return s;
     case K_DEFER:

@@ -93,7 +93,7 @@ typedef struct { Expr **p; int n, cap; } ExprVec;
 typedef struct { Stmt **p; int n, cap; } StmtVec;
 typedef struct { Decl **p; int n, cap; } DeclVec;
 
-typedef enum { TE_NAME, TE_PTR, TE_ARRAY, TE_SLICE, TE_FN } TypeExprKind;
+typedef enum { TE_NAME, TE_PTR, TE_ARRAY, TE_SLICE, TE_FN, TE_TUPLE } TypeExprKind;
 
 struct TypeExpr {
   TypeExprKind k;
@@ -102,7 +102,7 @@ struct TypeExpr {
   const char *name; /* TE_NAME */
   TypeExpr *elem;   /* TE_PTR, TE_ARRAY, TE_SLICE */
   Expr *len;        /* TE_ARRAY: constant length expression */
-  TypeExprVec params; /* TE_FN */
+  TypeExprVec params; /* TE_FN parameters; TE_TUPLE elements */
   TypeExpr *ret;      /* TE_FN: NULL = void */
   bool variadic;      /* TE_FN */
 };
@@ -110,7 +110,7 @@ struct TypeExpr {
 typedef enum {
   E_INT, E_FLOAT, E_BOOL, E_STR, E_CHAR, E_NIL, E_IDENT, E_UNARY, E_BINARY,
   E_CALL, E_INDEX, E_SLICE, E_FIELD, E_CAST, E_STRUCTLIT, E_ARRAYLIT,
-  E_SIZEOF, E_ALIGNOF
+  E_SIZEOF, E_ALIGNOF, E_TUPLE
 } ExprKind;
 
 typedef struct { const char *name; Expr *value; Loc loc; } FieldInit;
@@ -126,14 +126,14 @@ struct Expr {
   double fval;       /* E_FLOAT */
   char *str;         /* E_STR bytes */
   size_t slen;
-  ExprVec args;      /* E_CALL arguments, E_ARRAYLIT elements */
+  ExprVec args;      /* E_CALL arguments, E_ARRAYLIT / E_TUPLE elements */
   TypeExpr *type;    /* E_CAST target, E_STRUCTLIT / E_ARRAYLIT type, E_SIZEOF */
   FieldInitVec fields; /* E_STRUCTLIT */
 };
 
 typedef enum {
   S_EXPR, S_VAR, S_ASSIGN, S_IF, S_FOR, S_BREAK, S_CONTINUE, S_RETURN,
-  S_BLOCK, S_DEFER, S_SWITCH, S_CONST, S_RANGE
+  S_BLOCK, S_DEFER, S_SWITCH, S_CONST, S_RANGE, S_DESTRUCT
 } StmtKind;
 
 typedef struct SwitchCase {
@@ -153,6 +153,7 @@ struct Stmt {
   bool is_let;        /* S_VAR: immutable */
   Expr *e;            /* S_EXPR, S_VAR/S_CONST init, S_RETURN value, S_DEFER call, S_SWITCH tag, S_IF/S_FOR cond, S_ASSIGN lhs */
   Expr *rhs;          /* S_ASSIGN */
+  ExprVec lhs;        /* S_DESTRUCT: targets (names for ':=', lvalues for '=') */
   Tok op;             /* S_ASSIGN: T_ASSIGN or an op-assign token */
   Stmt *init, *post;  /* S_FOR */
   Stmt *then, *els;   /* S_IF; S_FOR body in then */
@@ -236,6 +237,7 @@ Type *type_slice(Type *elem);
 Type *type_array(Type *elem, int64_t len);
 Type *type_fn(Type **params, int n, Type *ret, bool variadic);
 Type *type_struct_new(const char *name, Decl *d, struct Mod *m);
+Type *type_tuple(Type **elems, int n);
 Type *type_enum_new(const char *name, Type *base);
 void type_struct_layout(Type *t, Type **ftypes, const char **fnames, int n);
 const char *type_str(Type *t);
