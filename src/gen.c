@@ -173,7 +173,7 @@ static Val v_reg(Type *t, rch_val v) { return (Val){V_REG, t, v, {0}}; }
 static Val v_mem(Type *t, rch_val a) { return (Val){V_MEM, t, a, {0}}; }
 static Val v_none(void) { return (Val){V_NONE, ty_void, 0, {0}}; }
 static Val v_const(ConstVal c) { return (Val){V_CONST, c.ty, 0, c}; }
-static Val v_nil(void) { return (Val){V_CONST, ty_nil, 0, {CV_NONE, 0, 0, ty_nil, false}}; }
+static Val v_nil(void) { return (Val){V_CONST, ty_nil, 0, {.k = CV_NONE, .ty = ty_nil}}; }
 
 static bool is_lit_type(Type *t) { return t == ty_ilit || t == ty_flit; }
 
@@ -228,7 +228,7 @@ static rch_val reg_of(Val v, Loc loc) {
   }
 }
 
-static ConstVal const_of_int(int64_t i, Type *t) { return (ConstVal){CV_INT, i, 0, t, false}; }
+static ConstVal const_of_int(int64_t i, Type *t) { return (ConstVal){.k = CV_INT, .i = i, .ty = t}; }
 
 static const char *what_val(Val v) {
   return v.k == V_CONST && is_lit_type(v.ty) ? (v.ty == ty_ilit ? "integer constant" : "float constant") : type_str(v.ty);
@@ -550,6 +550,7 @@ static uint32_t string_global(const char *s, size_t n) {
 /* ----------------------------------------------------------- expressions */
 
 static Val gen_expr(Expr *e);
+static Val string_value(const char *s, size_t n);
 static Val gen_expr_hint(Expr *e, Type *want);
 static rch_val gen_addr(Expr *e, Type **ty, bool for_write);
 
@@ -567,6 +568,7 @@ static Val sym_value(Sym *s, Loc loc) {
   Type *t = sym_type(s);
   switch (s->k) {
     case SYM_CONST:
+      if (s->cv.k == CV_STR) return string_value(s->cv.str, (size_t)s->cv.i);
       return v_const(s->cv);
     case SYM_FN: {
       rch_val a = rch_v1_globaladdr(B(), rch_v1_sym_func(s->idx));
@@ -589,6 +591,7 @@ static rch_val local_addr(Local *l) {
 }
 
 static Val local_value(Local *l) {
+  if (l->is_const && l->cv.k == CV_STR) return string_value(l->cv.str, (size_t)l->cv.i);
   if (l->is_const) return v_const(l->cv);
   return load_from(l->ty, local_addr(l));
 }
@@ -1005,14 +1008,16 @@ static Val gen_arraylit(Expr *e) {
   return v_mem(t, s);
 }
 
-static Val gen_string(Expr *e) {
+static Val string_value(const char *s, size_t n) {
   Type *st = type_slice(ty_u8);
-  uint32_t g = string_global(e->str, e->slen);
+  uint32_t g = string_global(s, n);
   rch_val a = temp_addr(st);
   store_scalar(type_ptr(ty_u8), a, rch_v1_globaladdr(B(), rch_v1_sym_global(g)));
-  store_scalar(ty_i64, ptr_off(a, 8), iconst(RCH_I64, (int64_t)e->slen));
+  store_scalar(ty_i64, ptr_off(a, 8), iconst(RCH_I64, (int64_t)n));
   return v_mem(st, a);
 }
+
+static Val gen_string(Expr *e) { return string_value(e->str, e->slen); }
 
 static Val gen_slice_expr(Expr *e) {
   Type *ot;
@@ -1135,9 +1140,9 @@ static Val gen_expr(Expr *e) {
     case E_CHAR:
       return v_const(const_of_int((int64_t)e->ival, ty_ilit));
     case E_FLOAT:
-      return v_const((ConstVal){CV_FLOAT, 0, e->fval, ty_flit, false});
+      return v_const((ConstVal){.k = CV_FLOAT, .f = e->fval, .ty = ty_flit});
     case E_BOOL:
-      return v_const((ConstVal){CV_BOOL, (int64_t)e->ival, 0, ty_bool, false});
+      return v_const((ConstVal){.k = CV_BOOL, .i = (int64_t)e->ival, .ty = ty_bool});
     case E_NIL:
       return v_nil();
     case E_STR:
@@ -1286,6 +1291,12 @@ static void gen_var(Stmt *s) {
 }
 
 static void gen_const_stmt(Stmt *s) {
+  if (s->e->k == E_STR) { /* string constants are kept as bytes and materialised on use */
+    Local *l = add_local(s->loc, s->name, type_slice(ty_u8));
+    l->is_const = true;
+    l->cv = (ConstVal){.k = CV_STR, .i = (int64_t)s->e->slen, .str = s->e->str, .ty = l->ty};
+    return;
+  }
   Val v = gen_expr(s->e);
   if (v.k != V_CONST || v.c.k == CV_NONE) hk_error(s->e->loc, "initialiser of const '%s' is not a constant", s->name);
   if (s->type) v = coerce(v, resolve_type(CM, s->type), s->e->loc, "const declaration");
