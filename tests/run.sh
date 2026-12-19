@@ -8,6 +8,7 @@
 #       // out: TEXT      one expected line of standard output (repeatable, in order)
 #   tests/bad/*.hkb    must fail to compile; the line "// error: TEXT" must appear
 #                      in the compiler's message.
+# HK_PRESET=O0|FAST|FULL selects the optimisation pipeline (default FULL).
 # Each case runs natively and, with HK_INTERP=1, also under the reference interpreter
 # (compared by exit status only: the interpreter cannot show program output).
 HK=${HK:-build/hakuba}
@@ -37,7 +38,7 @@ for f in tests/cases/*.hkb tests/interop/*.hkb examples/*.hkb; do
     fi
     args=$(sed -n 's,^// args: *,,p' "$f" | head -1)
     [ -n "$args" ] && args="-- $args"
-    "$HK" run "$f" $flag $links $args > "$tmp/got.out" 2> "$tmp/got.err"
+    "$HK" run "$f" $flag ${HK_PRESET:+-P $HK_PRESET} $links $args > "$tmp/got.out" 2> "$tmp/got.err"
     got=$?
     if [ "$got" != "$want" ]; then report "$name ($mode)" "exit $got, wanted $want: $(head -c 300 "$tmp/got.err")"; continue; fi
     # the interpreter cannot show program output; only its exit status is compared
