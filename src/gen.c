@@ -683,6 +683,7 @@ static rch_val gen_addr(Expr *e, Type **ty, bool for_write) {
         return rch_v1_globaladdr(B(), rch_v1_sym_global(s->idx));
       }
       if (!s) hk_error(e->loc, "undefined name '%s'", e->name);
+      if (s->k == SYM_CONST) hk_error(e->loc, for_write ? "cannot modify constant '%s'" : "cannot take the address of constant '%s'", e->name);
       hk_error(e->loc, "cannot take the address of '%s'", e->name);
     }
     case E_FIELD: {
@@ -1745,6 +1746,12 @@ static void create_function(Sym *s, Map *externs) {
   if (d->is_extern) {
     uint32_t *known = map_get(externs, s->ir_name);
     if (known) { s->idx = *known; s->has_idx = true; return; }
+  }
+  if (d->recv) {
+    Type *rt = ft->params[0];
+    Type *base = rt->k == TY_PTR ? rt->elem : rt;
+    if (base->k != TY_STRUCT || !base->decl || base->mod != s->mod)
+      hk_error(d->loc, "a method receiver must be T or *T for a struct type T of this module");
   }
   rch_sig sig;
   bool is_main = s->mod->root && !strcmp(d->name, "main");
