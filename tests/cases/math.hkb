@@ -1,0 +1,25 @@
+// out: 3
+// out: 9
+// out: 5
+// out: 6
+// out: 12
+// out: 1024
+// out: 8
+// out: 1
+// out: 0
+// out: 1
+import "std/io"
+import "std/math"
+
+fn main() {
+    io.println_int(math.min(3, 9))
+    io.println_int(math.max(3, 9))
+    io.println_int(math.clamp(50, 0, 5))
+    io.println_int(math.gcd(54, 24))
+    io.println_int(math.lcm(4, 6))
+    io.println_int(math.ipow(2, 10))
+    io.println_int(math.fpow(2.0, 3) as i64)
+    io.println_int(math.is_prime(97) as i64)
+    io.println_int(math.is_prime(91) as i64)
+    io.println_int((math.pi > 3.14 && math.pi < 3.15) as i64)
+}
