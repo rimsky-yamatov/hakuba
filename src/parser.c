@@ -380,6 +380,8 @@ static bool is_assign_op(Tok k) {
     case T_ASSIGN: case T_ADD_ASSIGN: case T_SUB_ASSIGN: case T_MUL_ASSIGN:
     case T_DIV_ASSIGN: case T_REM_ASSIGN: case T_AND_ASSIGN: case T_OR_ASSIGN:
     case T_XOR_ASSIGN: case T_SHL_ASSIGN: case T_SHR_ASSIGN:
+    case T_PLUSW_ASSIGN: case T_MINUSW_ASSIGN: case T_STARW_ASSIGN:
+    case T_PLUSS_ASSIGN: case T_MINUSS_ASSIGN: case T_STARS_ASSIGN:
       return true;
     default:
       return false;
