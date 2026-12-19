@@ -1,0 +1,35 @@
+// 4x4 integer matrix multiplication with structs passed by value.
+// out: 90 100 110 120
+// out: 202 228 254 280
+// out: 314 356 398 440
+// out: 426 484 542 600
+import "std/io"
+
+struct Mat { m: [16]i64 }
+
+fn at(a: *Mat, r: i64, c: i64) -> i64 { return a.m[r * 4 + c] }
+
+fn mul(a: Mat, b: Mat) -> Mat {
+    var out: Mat
+    for r in 0..4 {
+        for c in 0..4 {
+            var s: i64 = 0
+            for k in 0..4 { s += at(&a, r, k) * at(&b, k, c) }
+            out.m[r * 4 + c] = s
+        }
+    }
+    return out
+}
+
+fn main() {
+    var a: Mat
+    for i in 0..16 { a.m[i] = i + 1 }
+    p := mul(a, a)
+    for r in 0..4 {
+        for c in 0..4 {
+            if c > 0 { io.print(" ") }
+            io.print_int(at(&p, r, c))
+        }
+        io.println("")
+    }
+}
