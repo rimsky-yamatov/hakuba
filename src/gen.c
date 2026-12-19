@@ -1043,7 +1043,9 @@ static Val gen_logic(Expr *e) {
   rch_val yv = reg_of(y, e->y->loc);
   br(join, &yv, 1);
   blk_start(join);
-  return v_reg(ty_bool, rch_v1_block_arg(join->b, 0));
+  /* block arguments are only visible inside their block; copy into a plain value */
+  rch_val arg = rch_v1_block_arg(join->b, 0);
+  return v_reg(ty_bool, rch_v1_binop(B(), RCH_OP_OR, RCH_I8, arg, iconst(RCH_I8, 0)));
 }
 
 static Val gen_ptr_arith(Tok op, Val p, Val n, Loc loc) {
