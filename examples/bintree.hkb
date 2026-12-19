@@ -1,0 +1,60 @@
+// A binary search tree allocated from the bump allocator.
+// out: 1 3 4 5 7 8 9
+// out: 3
+// out: 1
+// out: 0
+import "std/io"
+import "std/mem"
+
+struct Node {
+    key: i64
+    left, right: *Node
+}
+
+fn insert(root: *Node, key: i64) -> *Node {
+    if root == nil {
+        n := mem.alloc(sizeof(Node)) as *Node
+        n.key = key
+        return n
+    }
+    if key < root.key { root.left = insert(root.left, key) }
+    else if key > root.key { root.right = insert(root.right, key) }
+    return root
+}
+
+fn contains(root: *Node, key: i64) -> bool {
+    var n = root
+    for n != nil {
+        if key == n.key { return true }
+        if key < n.key { n = n.left } else { n = n.right }
+    }
+    return false
+}
+
+fn height(n: *Node) -> i64 {
+    if n == nil { return 0 }
+    l := height(n.left)
+    r := height(n.right)
+    if l > r { return l + 1 }
+    return r + 1
+}
+
+fn walk(n: *Node, first: *bool) {
+    if n == nil { return }
+    walk(n.left, first)
+    if !*first { io.print(" ") }
+    *first = false
+    io.print_int(n.key)
+    walk(n.right, first)
+}
+
+fn main() {
+    var root: *Node = nil
+    for k in []i64{5, 3, 8, 1, 4, 7, 9, 4} { root = insert(root, k) }
+    var first = true
+    walk(root, &first)
+    io.println("")
+    io.println_int(height(root))
+    io.println_int(contains(root, 7) as i64)
+    io.println_int(contains(root, 6) as i64)
+}
