@@ -258,9 +258,10 @@ void *map_get(Map *m, const char *k);
 void map_put(Map *m, const char *k, void *v);
 
 typedef struct ConstVal {
-  enum { CV_NONE, CV_INT, CV_FLOAT, CV_BOOL } k;
+  enum { CV_NONE, CV_INT, CV_FLOAT, CV_BOOL, CV_STR } k;
   int64_t i;
   double f;
+  const char *str; /* CV_STR: bytes (not owned), length in `i` */
   Type *ty; /* ty_ilit / ty_flit when untyped */
   bool big; /* integer above INT64_MAX (bits held in i) */
 } ConstVal;

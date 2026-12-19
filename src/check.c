@@ -312,8 +312,8 @@ Type *complete(Type *t) {
 
 /* -------------------------------------------------------------- constants */
 
-static ConstVal cv_int(int64_t i, Type *t) { return (ConstVal){CV_INT, i, 0, t, false}; }
-static ConstVal cv_flt(double f, Type *t) { return (ConstVal){CV_FLOAT, 0, f, t, false}; }
+static ConstVal cv_int(int64_t i, Type *t) { return (ConstVal){.k = CV_INT, .i = i, .ty = t}; }
+static ConstVal cv_flt(double f, Type *t) { return (ConstVal){.k = CV_FLOAT, .f = f, .ty = t}; }
 
 /* Wraps an integer constant to the width of a typed integer type. */
 static ConstVal cv_wrap(ConstVal v, Type *t) {
@@ -330,14 +330,14 @@ static bool is_lit(Type *t) { return t == ty_ilit || t == ty_flit; }
 bool const_binary(Loc loc, Tok op, ConstVal a, ConstVal b, ConstVal *out) {
   if (a.k == CV_BOOL && b.k == CV_BOOL) {
     switch (op) {
-      case T_ANDAND: *out = (ConstVal){CV_BOOL, a.i && b.i, 0, ty_bool, false}; return true;
-      case T_OROR: *out = (ConstVal){CV_BOOL, a.i || b.i, 0, ty_bool, false}; return true;
-      case T_EQ: *out = (ConstVal){CV_BOOL, a.i == b.i, 0, ty_bool, false}; return true;
-      case T_NE: *out = (ConstVal){CV_BOOL, a.i != b.i, 0, ty_bool, false}; return true;
+      case T_ANDAND: *out = (ConstVal){.k = CV_BOOL, .i = a.i && b.i, .ty = ty_bool}; return true;
+      case T_OROR: *out = (ConstVal){.k = CV_BOOL, .i = a.i || b.i, .ty = ty_bool}; return true;
+      case T_EQ: *out = (ConstVal){.k = CV_BOOL, .i = a.i == b.i, .ty = ty_bool}; return true;
+      case T_NE: *out = (ConstVal){.k = CV_BOOL, .i = a.i != b.i, .ty = ty_bool}; return true;
       default: return false;
     }
   }
-  if (a.k == CV_BOOL || b.k == CV_BOOL) return false;
+  if (a.k == CV_BOOL || b.k == CV_BOOL || a.k == CV_STR || b.k == CV_STR) return false;
   Type *rt = !is_lit(a.ty) ? a.ty : !is_lit(b.ty) ? b.ty : (a.k == CV_FLOAT || b.k == CV_FLOAT) ? ty_flit : ty_ilit;
   if (!is_lit(a.ty) && !is_lit(b.ty) && a.ty != b.ty) hk_error(loc, "mismatched types %s and %s in constant expression", type_str(a.ty), type_str(b.ty));
   if (a.k == CV_FLOAT || b.k == CV_FLOAT || rt->k == TY_FLOAT || rt->k == TY_FLIT) {
@@ -347,12 +347,12 @@ bool const_binary(Loc loc, Tok op, ConstVal a, ConstVal b, ConstVal *out) {
       case T_MINUS: *out = cv_flt(x - y, rt); return true;
       case T_STAR: *out = cv_flt(x * y, rt); return true;
       case T_SLASH: *out = cv_flt(x / y, rt); return true;
-      case T_EQ: *out = (ConstVal){CV_BOOL, x == y, 0, ty_bool, false}; return true;
-      case T_NE: *out = (ConstVal){CV_BOOL, x != y, 0, ty_bool, false}; return true;
-      case T_LT: *out = (ConstVal){CV_BOOL, x < y, 0, ty_bool, false}; return true;
-      case T_LE: *out = (ConstVal){CV_BOOL, x <= y, 0, ty_bool, false}; return true;
-      case T_GT: *out = (ConstVal){CV_BOOL, x > y, 0, ty_bool, false}; return true;
-      case T_GE: *out = (ConstVal){CV_BOOL, x >= y, 0, ty_bool, false}; return true;
+      case T_EQ: *out = (ConstVal){.k = CV_BOOL, .i = x == y, .ty = ty_bool}; return true;
+      case T_NE: *out = (ConstVal){.k = CV_BOOL, .i = x != y, .ty = ty_bool}; return true;
+      case T_LT: *out = (ConstVal){.k = CV_BOOL, .i = x < y, .ty = ty_bool}; return true;
+      case T_LE: *out = (ConstVal){.k = CV_BOOL, .i = x <= y, .ty = ty_bool}; return true;
+      case T_GT: *out = (ConstVal){.k = CV_BOOL, .i = x > y, .ty = ty_bool}; return true;
+      case T_GE: *out = (ConstVal){.k = CV_BOOL, .i = x >= y, .ty = ty_bool}; return true;
       default: return false;
     }
   }
@@ -378,12 +378,12 @@ bool const_binary(Loc loc, Tok op, ConstVal a, ConstVal b, ConstVal *out) {
       if (y < 0 || y > 63) hk_error(loc, "shift count out of range in constant expression");
       r = uns ? (int64_t)((uint64_t)x >> y) : x >> y;
       break;
-    case T_EQ: *out = (ConstVal){CV_BOOL, x == y, 0, ty_bool, false}; return true;
-    case T_NE: *out = (ConstVal){CV_BOOL, x != y, 0, ty_bool, false}; return true;
-    case T_LT: *out = (ConstVal){CV_BOOL, uns ? (uint64_t)x < (uint64_t)y : x < y, 0, ty_bool, false}; return true;
-    case T_LE: *out = (ConstVal){CV_BOOL, uns ? (uint64_t)x <= (uint64_t)y : x <= y, 0, ty_bool, false}; return true;
-    case T_GT: *out = (ConstVal){CV_BOOL, uns ? (uint64_t)x > (uint64_t)y : x > y, 0, ty_bool, false}; return true;
-    case T_GE: *out = (ConstVal){CV_BOOL, uns ? (uint64_t)x >= (uint64_t)y : x >= y, 0, ty_bool, false}; return true;
+    case T_EQ: *out = (ConstVal){.k = CV_BOOL, .i = x == y, .ty = ty_bool}; return true;
+    case T_NE: *out = (ConstVal){.k = CV_BOOL, .i = x != y, .ty = ty_bool}; return true;
+    case T_LT: *out = (ConstVal){.k = CV_BOOL, .i = uns ? (uint64_t)x < (uint64_t)y : x < y, .ty = ty_bool}; return true;
+    case T_LE: *out = (ConstVal){.k = CV_BOOL, .i = uns ? (uint64_t)x <= (uint64_t)y : x <= y, .ty = ty_bool}; return true;
+    case T_GT: *out = (ConstVal){.k = CV_BOOL, .i = uns ? (uint64_t)x > (uint64_t)y : x > y, .ty = ty_bool}; return true;
+    case T_GE: *out = (ConstVal){.k = CV_BOOL, .i = uns ? (uint64_t)x >= (uint64_t)y : x >= y, .ty = ty_bool}; return true;
     default: return false;
   }
   ConstVal v = cv_int(r, rt);
@@ -407,7 +407,7 @@ bool const_unary(Loc loc, Tok op, ConstVal x, ConstVal *out) {
     *out = cv_wrap(v, x.ty);
     return true;
   }
-  if (op == T_BANG && x.k == CV_BOOL) { *out = (ConstVal){CV_BOOL, !x.i, 0, ty_bool, false}; return true; }
+  if (op == T_BANG && x.k == CV_BOOL) { *out = (ConstVal){.k = CV_BOOL, .i = !x.i, .ty = ty_bool}; return true; }
   if (op == T_TILDE && x.k == CV_INT) { *out = cv_wrap(cv_int(~x.i, x.ty), x.ty); return true; }
   return false;
 }
@@ -472,8 +472,11 @@ bool const_eval(Mod *m, Expr *e, ConstVal *out) {
     case E_FLOAT:
       *out = cv_flt(e->fval, ty_flit);
       return true;
+    case E_STR:
+      *out = (ConstVal){.k = CV_STR, .i = (int64_t)e->slen, .str = e->str, .ty = type_slice(ty_u8)};
+      return true;
     case E_BOOL:
-      *out = (ConstVal){CV_BOOL, (int64_t)e->ival, 0, ty_bool, false};
+      *out = (ConstVal){.k = CV_BOOL, .i = (int64_t)e->ival, .ty = ty_bool};
       return true;
     case E_IDENT: case E_FIELD: {
       Sym *owner;
@@ -577,11 +580,12 @@ Type *sym_type(Sym *s) {
       if (!const_eval(s->mod, d->value, &c)) hk_error(d->loc, "initialiser of const '%s' is not a constant expression", d->name);
       if (d->ret) {
         Type *t = resolve_type(s->mod, d->ret);
-        if (c.k == CV_BOOL ? t != ty_bool : (t->k != TY_INT && t->k != TY_FLOAT)) hk_error(d->loc, "cannot initialise const '%s' of type %s with this value", d->name, type_str(t));
+        if (c.k == CV_STR ? t != type_slice(ty_u8) : c.k == CV_BOOL ? t != ty_bool : (t->k != TY_INT && t->k != TY_FLOAT)) hk_error(d->loc, "cannot initialise const '%s' of type %s with this value", d->name, type_str(t));
         if (c.k == CV_FLOAT && t->k == TY_INT) hk_error(d->loc, "cannot initialise integer const '%s' with a float", d->name);
         if (c.k == CV_INT && t->k == TY_INT && !is_lit(c.ty) && c.ty != t) hk_error(d->loc, "cannot initialise const of type %s with a %s", type_str(t), type_str(c.ty));
         if (c.k == CV_INT && t->k == TY_INT && !cv_fits(c, t)) hk_error(d->loc, "constant %lld overflows %s", (long long)c.i, type_str(t));
-        if (c.k == CV_INT && t->k == TY_FLOAT) c = cv_flt((double)c.i, t);
+        if (c.k == CV_STR) { /* already a []u8 */ }
+        else if (c.k == CV_INT && t->k == TY_FLOAT) c = cv_flt((double)c.i, t);
         else if (c.k == CV_FLOAT) c = cv_flt(t->bits == 32 ? (double)(float)c.f : c.f, t);
         else c.ty = t;
       }
