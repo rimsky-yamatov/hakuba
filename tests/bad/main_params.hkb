@@ -1,0 +1,2 @@
+// error: 'main' takes either no parameters
+fn main(x: i64) -> i32 { return 0 }
