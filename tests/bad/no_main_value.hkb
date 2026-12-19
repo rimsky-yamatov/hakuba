@@ -1,0 +1,6 @@
+// error: has no value
+fn f() {}
+fn main() -> i32 {
+    x := f()
+    return 0
+}
