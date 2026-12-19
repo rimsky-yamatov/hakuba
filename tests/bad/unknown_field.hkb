@@ -1,0 +1,6 @@
+// error: has no field 'z'
+struct P { x: i64 }
+fn main() -> i32 {
+    p := P{ x: 1 }
+    return p.z as i32
+}
