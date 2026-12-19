@@ -1,6 +1,6 @@
 # How the compiler works
 
-Hakuba is a single-pass-per-phase compiler written in C11 (about 3,000 lines).
+Hakuba is a single-pass-per-phase compiler written in C11 (about 4,500 lines).
 It never produces machine code itself: it builds a Raicho module through the
 public builder API (`rch_v1_*`) and lets Raicho verify, optimise and encode it.
 
