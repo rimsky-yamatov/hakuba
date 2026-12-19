@@ -1,0 +1,20 @@
+// out: 18446744073709551615
+// out: 9223372036854775808
+// out: 0
+// out: 1
+// out: 4294967295
+import "std/io"
+
+fn main() {
+    var m: u64 = 18446744073709551615
+    io.print_uint(m)
+    io.println("")
+    io.print_uint(m / 2 + 1)
+    io.println("")
+    io.print_uint(m +% 1)
+    io.println("")
+    io.println_int((m > 5) as i64)
+    var u: u32 = 4294967295
+    io.print_uint(u as u64)
+    io.println("")
+}
