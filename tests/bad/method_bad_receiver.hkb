@@ -1,0 +1,4 @@
+// error: receiver must be T or *T
+struct P { x: i64 }
+fn (p: i64) get() -> i64 { return p }
+fn main() -> i32 { return 0 }
