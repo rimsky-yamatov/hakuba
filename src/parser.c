@@ -546,6 +546,13 @@ static Stmt *parse_switch(Parser *p) {
 static Stmt *parse_stmt(Parser *p) {
   Token *t = cur(p);
   Stmt *s;
+  if (t->k == T_IDENT && peek_k(p, 1) == T_COLON && (peek_k(p, 2) == K_FOR || peek_k(p, 2) == K_SWITCH)) {
+    next(p);
+    next(p);
+    s = parse_stmt(p); /* outer: for ... { } */
+    s->label = t->text;
+    return s;
+  }
   switch (t->k) {
     case T_LBRACE:
       return parse_block(p);
@@ -562,6 +569,7 @@ static Stmt *parse_stmt(Parser *p) {
     case K_BREAK: case K_CONTINUE:
       next(p);
       s = new_stmt(t->k == K_BREAK ? S_BREAK : S_CONTINUE, t->loc);
+      if (cur(p)->k == T_IDENT) s->label = next(p)->text; /* break outer */
       end_stmt(p);
       return s;
     case K_RETURN:

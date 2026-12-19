@@ -151,6 +151,7 @@ struct Stmt {
   Loc loc;
   const char *name;   /* S_VAR / S_CONST; S_RANGE: element (or index) variable */
   const char *name2;  /* S_RANGE: element variable when an index is also bound */
+  const char *label;  /* S_FOR / S_RANGE / S_SWITCH: its label; S_BREAK / S_CONTINUE: the label they target */
   TypeExpr *type;     /* S_VAR / S_CONST: optional declared type */
   bool is_let;        /* S_VAR: immutable */
   Expr *e;            /* S_EXPR, S_VAR/S_CONST init, S_RETURN value, S_DEFER call, S_SWITCH tag, S_IF/S_FOR cond, S_ASSIGN lhs */
