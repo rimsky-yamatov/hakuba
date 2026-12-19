@@ -1,0 +1,23 @@
+// out: 0
+// out: 255
+// out: 128
+// out: 255
+// out: 0
+// out: 127
+// out: -128
+import "std/io"
+
+fn main() {
+    var a: u8 = 255
+    io.println_int((a +% 1) as i64)
+    var z: u8 = 0
+    io.println_int((z -% 1) as i64)
+    var h: u8 = 64
+    io.println_int((h *% 2) as i64)
+    io.println_int((a +| 1) as i64)
+    io.println_int((z -| 1) as i64)
+    var s: i8 = 127
+    io.println_int((s +| 5) as i64)
+    var n: i8 = -128
+    io.println_int((n -| 5) as i64)
+}
