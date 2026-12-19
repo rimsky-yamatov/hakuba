@@ -205,7 +205,8 @@ const K = 3            // local constant
 All variables are zero initialised. Redeclaring a name in the same block is an
 error; shadowing in an inner block is fine.
 
-**Assignment:** `=`, and `+= -= *= /= %= &= |= ^= <<= >>=`. `_ = f()` evaluates
+**Assignment:** `=`, and `+= -= *= /= %= &= |= ^= <<= >>=` as well as the
+wrapping and saturating forms `+%= -%= *%= +|= -|= *|=`. `_ = f()` evaluates
 and discards.
 
 **if:**
