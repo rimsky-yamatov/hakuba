@@ -426,8 +426,29 @@ static Stmt *parse_if(Parser *p) {
   return s;
 }
 
+/* for i in a..b { }   for i in a..=b { }   for x in xs { }   for i, x in xs { } */
+static Stmt *parse_range_for(Parser *p, Token *kw) {
+  Stmt *s = new_stmt(S_RANGE, kw->loc);
+  s->name = expect(p, T_IDENT)->text;
+  if (accept(p, T_COMMA)) s->name2 = expect(p, T_IDENT)->text;
+  expect(p, K_IN);
+  bool save = p->nostruct;
+  p->nostruct = true;
+  s->e = parse_expr(p);
+  if (cur(p)->k == T_DOTDOT || cur(p)->k == T_DOTDOTEQ) {
+    if (s->name2) hk_error(kw->loc, "a numeric range binds one variable");
+    s->op = next(p)->k;
+    s->rhs = parse_expr(p);
+  }
+  p->nostruct = save;
+  s->then = parse_block(p);
+  return s;
+}
+
 static Stmt *parse_for(Parser *p) {
   Token *kw = next(p);
+  if (cur(p)->k == T_IDENT && (peek_k(p, 1) == K_IN || (peek_k(p, 1) == T_COMMA && peek_k(p, 3) == K_IN)))
+    return parse_range_for(p, kw);
   Stmt *s = new_stmt(S_FOR, kw->loc);
   bool save = p->nostruct;
   p->nostruct = true;
