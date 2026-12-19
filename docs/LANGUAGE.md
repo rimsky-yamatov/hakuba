@@ -179,7 +179,7 @@ var table: [4]i64 = [4]i64{1, 2, 3, 4}
 ```
 
 `const` needs a value that is evaluable at compile time (arithmetic on other
-constants, `sizeof`, enum members, casts). Global variables may be initialised
+constants, `sizeof`, enum members, casts) or a string literal (`const name = "hakuba"`, a `[]u8`). Global variables may be initialised
 with any expression; scalar constants are placed in the data section, the rest
 runs in a start-up function before `main`, in module dependency order. A global
 without a constant initialiser needs a type annotation.
