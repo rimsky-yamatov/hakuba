@@ -1,0 +1,31 @@
+// CRC-32 (IEEE 802.3) of a string, bit by bit.
+// out: 0d4a1185
+// out: cbf43926
+import "std/io"
+import "std/fmt"
+
+fn crc32(data: []u8) -> u32 {
+    var crc: u32 = 0xffffffff
+    for b in data {
+        crc ^= b as u32
+        for k in 0..8 {
+            if crc & 1 == 1 { crc = (crc >> 1) ^ 0xedb88320 } else { crc >>= 1 }
+        }
+    }
+    return ~crc
+}
+
+fn show(v: u32) {
+    // pad to eight hex digits
+    var digits: i64 = 1
+    var t = v >> 4
+    for t != 0 { digits += 1; t >>= 4 }
+    for i in digits..8 { io.print("0") }
+    fmt.print_hex(v as u64)
+    io.println("")
+}
+
+fn main() {
+    show(crc32("hello world"))
+    show(crc32("123456789"))
+}
