@@ -1,0 +1,27 @@
+// out: 16
+// out: 7
+// out: 1
+// out: 0
+// out: 3
+// out: 99
+import "std/io"
+import "std/mem"
+
+fn main() {
+    p := mem.alloc(10)
+    io.println_int(mem.used())
+    b := mem.bytes(8)
+    mem.fill(b, 7)
+    io.println_int(b[3] as i64)
+    c := mem.bytes(8)
+    mem.fill(c, 7)
+    io.println_int(mem.eq(b, c) as i64)
+    c[0] = 1
+    io.println_int(mem.eq(b, c) as i64)
+    n := mem.copy(c[0:3], b)
+    io.println_int(n)
+    q := mem.alloc(8) as *i64
+    *q = 99
+    io.println_int(*q)
+    mem.reset()
+}
