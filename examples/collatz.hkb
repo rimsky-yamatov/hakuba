@@ -1,0 +1,28 @@
+// The longest Collatz chain starting below 100000.
+// out: 77031 351
+import "std/io"
+
+fn steps(n: u64) -> i64 {
+    var x = n
+    var c: i64 = 1
+    for x != 1 {
+        if x % 2 == 0 { x /= 2 } else { x = 3 * x + 1 }
+        c += 1
+    }
+    return c
+}
+
+fn main() {
+    var best: u64 = 1
+    var best_len: i64 = 1
+    for n in 1..100000 as u64 {
+        l := steps(n)
+        if l > best_len {
+            best_len = l
+            best = n
+        }
+    }
+    io.print_uint(best)
+    io.print(" ")
+    io.println_int(best_len)
+}
