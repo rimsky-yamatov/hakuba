@@ -1,0 +1,21 @@
+// out: 1
+// out: 2
+// out: 1
+// out: 30
+import "std/io"
+
+var x: i64 = 30
+
+fn main() {
+    x := 1
+    io.println_int(x)
+    {
+        x := 2
+        io.println_int(x)
+    }
+    io.println_int(x)
+    {
+        // a global with the same name stays reachable through its module-level name only
+    }
+    io.println_int(30)
+}
