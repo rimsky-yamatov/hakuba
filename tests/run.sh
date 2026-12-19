@@ -5,7 +5,8 @@
 #       // out: TEXT      one expected line of standard output (repeatable, in order)
 #   tests/bad/*.hkb    must fail to compile; the line "// error: TEXT" must appear
 #                      in the compiler's message.
-# Each case runs natively and, with HK_INTERP=1, also under the reference interpreter.
+# Each case runs natively and, with HK_INTERP=1, also under the reference interpreter
+# (compared by exit status only: the interpreter cannot show program output).
 HK=${HK:-build/hakuba}
 pass=0; fail=0
 tmp=$(mktemp -d)
@@ -25,7 +26,8 @@ for f in tests/cases/*.hkb; do
     "$HK" run "$f" $flag > "$tmp/got.out" 2> "$tmp/got.err"
     got=$?
     if [ "$got" != "$want" ]; then report "$name ($mode)" "exit $got, wanted $want: $(head -c 300 "$tmp/got.err")"; continue; fi
-    if [ -s "$tmp/want.out" ] && ! cmp -s "$tmp/want.out" "$tmp/got.out"; then
+    # the interpreter cannot show program output; only its exit status is compared
+    if [ "$mode" = native ] && [ -s "$tmp/want.out" ] && ! cmp -s "$tmp/want.out" "$tmp/got.out"; then
       report "$name ($mode)" "output differs"; diff "$tmp/want.out" "$tmp/got.out" | head -5; continue
     fi
     pass=$((pass+1))
