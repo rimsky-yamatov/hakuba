@@ -1,0 +1,6 @@
+// error: cannot iterate over
+fn main() -> i32 {
+    x := 5
+    for e in x { }
+    return 0
+}
