@@ -298,7 +298,7 @@ typedef struct ModVec { Mod **p; int n, cap; } ModVec;
 typedef struct Options {
   bool checked;       /* trap on integer overflow */
   bool bounds;        /* bounds-check indexing */
-  const char *std_dir; /* read std/*.hkb from here instead of the embedded copy */
+  const char *std_dir; /* directory to read the standard library from instead of the embedded copy */
 } Options;
 extern Options opts;
 
