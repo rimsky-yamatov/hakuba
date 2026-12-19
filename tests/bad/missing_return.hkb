@@ -1,0 +1,5 @@
+// error: may reach its end
+fn f(x: i64) -> i64 {
+    if x > 0 { return 1 }
+}
+fn main() -> i32 { return 0 }
