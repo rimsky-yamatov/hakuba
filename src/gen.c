@@ -1756,9 +1756,15 @@ static void create_function(Sym *s, Map *externs) {
   rch_sig sig;
   bool is_main = s->mod->root && !strcmp(d->name, "main");
   if (is_main) {
-    if (d->params.n) hk_error(d->loc, "'main' takes no parameters");
     if (ft->ret != ty_void && ft->ret != ty_i32) hk_error(d->loc, "'main' must return nothing or i32");
-    sig = rch_v1_sig_new(M, RCH_I32, NULL, 0);
+    if (d->params.n == 0) {
+      sig = rch_v1_sig_new(M, RCH_I32, NULL, 0);
+    } else {
+      if (d->params.n != 2 || ft->params[0] != ty_i32 || ft->params[1] != type_ptr(type_ptr(ty_u8)))
+        hk_error(d->loc, "'main' takes either no parameters or (argc: i32, argv: **u8)");
+      rch_type mp[2] = {RCH_I32, RCH_PTR};
+      sig = rch_v1_sig_new(M, RCH_I32, mp, 2);
+    }
   } else {
     sig = ir_sig(ft, d->loc);
   }
