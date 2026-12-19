@@ -1,0 +1,4 @@
+// error: cannot infer the type
+fn f() -> i64 { return 1 }
+var g = f()
+fn main() -> i32 { return 0 }
