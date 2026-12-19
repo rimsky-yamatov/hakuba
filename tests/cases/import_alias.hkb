@@ -1,0 +1,7 @@
+// out: 5
+import "std/io"
+import "std/math" as m
+
+fn main() {
+    io.println_int(m.max(2, 5))
+}
