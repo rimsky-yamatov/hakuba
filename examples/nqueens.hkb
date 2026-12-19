@@ -1,0 +1,29 @@
+// Counts the solutions of the N-queens problem with backtracking and bit masks.
+// out: 1
+// out: 0
+// out: 0
+// out: 2
+// out: 10
+// out: 4
+// out: 40
+// out: 92
+// out: 352
+// out: 724
+import "std/io"
+
+fn solve(n: i64, row: i64, cols: u32, d1: u32, d2: u32) -> i64 {
+    if row == n { return 1 }
+    var count: i64 = 0
+    all := ((1 as u32) << (n as u32)) - 1
+    var free = ~(cols | d1 | d2) & all
+    for free != 0 {
+        bit := free & (0 -% free)
+        free ^= bit
+        count += solve(n, row + 1, cols | bit, (d1 | bit) << 1, (d2 | bit) >> 1)
+    }
+    return count
+}
+
+fn main() {
+    for n in 1..=10 { io.println_int(solve(n, 0, 0, 0, 0)) }
+}
