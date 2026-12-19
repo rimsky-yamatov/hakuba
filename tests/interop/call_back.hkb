@@ -1,0 +1,11 @@
+// link: callback.c
+// out: 50
+import "std/io"
+
+extern fn c_square_plus_one(x: i64) -> i64
+
+fn square(x: i64) -> i64 { return x * x }
+
+fn main() {
+    io.println_int(c_square_plus_one(7))
+}
