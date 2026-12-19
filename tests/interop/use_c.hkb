@@ -1,0 +1,20 @@
+// link: mathlib.c
+// out: 42
+// out: 42
+// out: 4
+// out: 10
+import "std/io"
+
+extern fn c_add(a: i32, b: i32) -> i32
+extern fn c_mul3(a: i64) -> i64
+extern fn c_half(x: f64) -> f64
+extern fn c_sum(xs: *i64, n: i64) -> i64
+
+fn main() -> i32 {
+    io.println_int(c_add(40, 2) as i64)
+    io.println_int(c_mul3(14))
+    io.println_int(c_half(9.0) as i64)
+    var data = [4]i64{1, 2, 3, 4}
+    io.println_int(c_sum(&data[0], len(data)))
+    return 0
+}

@@ -3,6 +3,7 @@
 #   tests/cases/*.hkb and examples/*.hkb  must compile and run; header comments describe the result:
 #       // exit: N        expected exit status (default 0)
 #       // no-interp      skip the interpreter run (too slow there)
+#       // link: FILE     pass --link FILE (relative to the test) to the compiler
 #       // out: TEXT      one expected line of standard output (repeatable, in order)
 #   tests/bad/*.hkb    must fail to compile; the line "// error: TEXT" must appear
 #                      in the compiler's message.
@@ -15,7 +16,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 report() { fail=$((fail+1)); printf 'FAIL %s: %s\n' "$1" "$2"; }
 
-for f in tests/cases/*.hkb examples/*.hkb; do
+for f in tests/cases/*.hkb tests/interop/*.hkb examples/*.hkb; do
   [ -e "$f" ] || continue
   name=$(basename "$f" .hkb)
   want=$(sed -n 's,^// exit: *\([0-9]*\).*,\1,p' "$f" | head -1)
@@ -26,7 +27,10 @@ for f in tests/cases/*.hkb examples/*.hkb; do
   if [ -n "$HK_INTERP" ] && ! grep -q '^// no-interp' "$f"; then modes="native interp"; fi
   for mode in $modes; do
     flag=""; [ "$mode" = interp ] && flag="--interp"
-    "$HK" run "$f" $flag > "$tmp/got.out" 2> "$tmp/got.err"
+    links=""
+    for l in $(sed -n 's,^// link: *,,p' "$f"); do links="$links --link $(dirname "$f")/$l"; done
+    [ -n "$links" ] && [ "$mode" = interp ] && continue   # C code cannot run in the interpreter
+    "$HK" run "$f" $flag $links > "$tmp/got.out" 2> "$tmp/got.err"
     got=$?
     if [ "$got" != "$want" ]; then report "$name ($mode)" "exit $got, wanted $want: $(head -c 300 "$tmp/got.err")"; continue; fi
     # the interpreter cannot show program output; only its exit status is compared
