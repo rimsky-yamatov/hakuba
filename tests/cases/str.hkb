@@ -1,0 +1,32 @@
+// out: 1
+// out: 0
+// out: 1
+// out: 6
+// out: -1
+// out: hello
+// out: 1
+// out: -45
+// out: 0
+// out: 0
+// out: 0
+// out: X
+import "std/io"
+import "std/str"
+
+fn main() {
+    io.println_int(str.eq("abc", "abc") as i64)
+    io.println_int(str.eq("abc", "abd") as i64)
+    io.println_int(str.starts_with("hakuba", "hak") as i64)
+    io.println_int(str.find("hello, world", "world") - 1)
+    io.println_int(str.find("abc", "zz"))
+    io.println(str.trim("  hello \n"))
+    io.println_int(str.ends_with("main.hkb", ".hkb") as i64)
+    var v: i64
+    ok := str.parse_int("-45", &v)
+    io.println_int(v)
+    io.println_int(str.parse_int("4x", &v) as i64 + (str.parse_int("", &v) as i64))
+    io.println_int(str.parse_int("99999999999999999999", &v) as i64)
+    io.println_int(0)
+    io.print("X")
+    io.println("")
+}
