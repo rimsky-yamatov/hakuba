@@ -1,0 +1,7 @@
+// error: labels a switch
+fn main() -> i32 {
+    s: switch 1 {
+    case 1: continue s
+    }
+    return 0
+}
