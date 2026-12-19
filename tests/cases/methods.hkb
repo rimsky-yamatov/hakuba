@@ -1,0 +1,36 @@
+// out: 25
+// out: 5
+// out: 36
+// out: 3
+// out: 6
+import "std/io"
+
+struct Rect { w, h: i64 }
+
+fn (r: *Rect) scale(k: i64) {
+    r.w *= k
+    r.h *= k
+}
+
+fn (r: Rect) area() -> i64 { return r.w * r.h }
+
+fn (r: *Rect) perimeter() -> i64 { return 2 * (r.w + r.h) }
+
+struct Counter { n: i64; step: fn(i64) -> i64 }
+
+fn double(x: i64) -> i64 { return x * 2 }
+
+fn main() {
+    var r = Rect{ w: 5, h: 5 }
+    io.println_int(r.area())
+    io.println_int(r.w)
+    r.scale(1)
+    p := &r
+    p.w = 2
+    p.h = 4
+    p.scale(3)
+    io.println_int(p.area() / 2)
+    c := Counter{ n: 3, step: double }
+    io.println_int(c.n)
+    io.println_int(c.step(c.n))
+}
