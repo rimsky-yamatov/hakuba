@@ -1,0 +1,71 @@
+// Counts word frequencies in a text with an open addressing hash table.
+// out: the 4
+// out: fox 2
+// out: dog 2
+// out: quick 1
+// out: distinct 7
+import "std/io"
+import "std/str"
+import "std/mem"
+
+const slots = 64
+
+type Str = []u8
+
+struct Entry {
+    word: []u8
+    count: i64
+}
+
+var table: [slots]Entry
+
+fn hash(s: []u8) -> u32 {
+    var h: u32 = 2166136261
+    for c in s {
+        h ^= c as u32
+        h *%= 16777619
+    }
+    return h
+}
+
+fn add(word: []u8) {
+    var i = (hash(word) % slots) as i64
+    for table[i].word.len != 0 {
+        if str.eq(table[i].word, word) {
+            table[i].count += 1
+            return
+        }
+        i = (i + 1) % slots
+    }
+    table[i].word = word
+    table[i].count = 1
+}
+
+fn count(word: []u8) -> i64 {
+    var i = (hash(word) % slots) as i64
+    for table[i].word.len != 0 {
+        if str.eq(table[i].word, word) { return table[i].count }
+        i = (i + 1) % slots
+    }
+    return 0
+}
+
+fn main() {
+    text := "the quick fox and the lazy dog and the fox saw the dog"
+    var start: i64 = 0
+    for i in 0..=text.len {
+        if i == text.len || text[i] == ' ' {
+            if i > start { add(text[start:i]) }
+            start = i + 1
+        }
+    }
+    for w in []Str{"the", "fox", "dog", "quick"} {
+        io.print(w)
+        io.print(" ")
+        io.println_int(count(w))
+    }
+    var distinct: i64 = 0
+    for e in table { if e.word.len != 0 { distinct += 1 } }
+    io.print("distinct ")
+    io.println_int(distinct)
+}
