@@ -1366,6 +1366,10 @@ static void gen_destruct(Stmt *s) {
 }
 
 static void gen_if(Stmt *s) {
+  if (s->init) {
+    scope_push(); /* names from the init statement live until the end of the if */
+    gen_stmt(s->init);
+  }
   rch_val c = cond_reg(s->e);
   Blk *thenb = blk_new(0, NULL), *join = blk_new(0, NULL);
   Blk *elseb = s->els ? blk_new(0, NULL) : join;
@@ -1379,6 +1383,7 @@ static void gen_if(Stmt *s) {
     br_open(join);
   }
   blk_start(join);
+  if (s->init) scope_pop();
 }
 
 static void push_loop(Blk *brk, Blk *cont) {
