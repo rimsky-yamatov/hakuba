@@ -1,0 +1,55 @@
+// Base64 encoding into a stack buffer.
+// out: SGFrdWJh
+// out: SGFrdWJhIQ==
+// out: SGFrdWJhIT8=
+// out: 
+import "std/io"
+
+const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+var table: []u8 = alphabet
+
+fn encode(src: []u8, out: []u8) -> i64 {
+    var n: i64 = 0
+    var i: i64 = 0
+    for i + 2 < src.len {
+        v := (src[i] as u32) << 16 | (src[i + 1] as u32) << 8 | src[i + 2] as u32
+        out[n] = table[(v >> 18) & 63]
+        out[n + 1] = table[(v >> 12) & 63]
+        out[n + 2] = table[(v >> 6) & 63]
+        out[n + 3] = table[v & 63]
+        n += 4
+        i += 3
+    }
+    rest := src.len - i
+    if rest == 1 {
+        v := (src[i] as u32) << 16
+        out[n] = table[(v >> 18) & 63]
+        out[n + 1] = table[(v >> 12) & 63]
+        out[n + 2] = '='
+        out[n + 3] = '='
+        n += 4
+    } else if rest == 2 {
+        v := (src[i] as u32) << 16 | (src[i + 1] as u32) << 8
+        out[n] = table[(v >> 18) & 63]
+        out[n + 1] = table[(v >> 12) & 63]
+        out[n + 2] = table[(v >> 6) & 63]
+        out[n + 3] = '='
+        n += 4
+    }
+    return n
+}
+
+fn show(s: []u8) {
+    var buf: [64]u8
+    n := encode(s, buf[:])
+    io.write(1, buf[0:n])
+    io.println("")
+}
+
+fn main() {
+    show("Hakuba")
+    show("Hakuba!")
+    show("Hakuba!?")
+    show("")
+}
