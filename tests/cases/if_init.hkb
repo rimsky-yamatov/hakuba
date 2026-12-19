@@ -1,0 +1,25 @@
+// out: found 1
+// out: missing
+// out: 14
+import "std/io"
+
+fn find(xs: []i64, want: i64) -> (i64, bool) {
+    for i, x in xs {
+        if x == want { return i, true }
+    }
+    return -1, false
+}
+
+fn main() {
+    xs := []i64{7, 8, 9}
+    if i, ok := find(xs, 8); ok {
+        io.print("found ")
+        io.println_int(i)
+    }
+    if _, ok := find(xs, 1); !ok {
+        io.println("missing")
+    } else {
+        io.println("no")
+    }
+    if n := len(xs) * 2; n > 5 { io.println_int(n + 8) }
+}
