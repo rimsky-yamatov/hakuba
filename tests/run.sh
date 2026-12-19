@@ -1,6 +1,6 @@
 #!/bin/sh
 # Test runner.
-#   tests/cases/*.hkb  must compile and run; header comments describe the result:
+#   tests/cases/*.hkb and examples/*.hkb  must compile and run; header comments describe the result:
 #       // exit: N        expected exit status (default 0)
 #       // out: TEXT      one expected line of standard output (repeatable, in order)
 #   tests/bad/*.hkb    must fail to compile; the line "// error: TEXT" must appear
@@ -14,7 +14,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 report() { fail=$((fail+1)); printf 'FAIL %s: %s\n' "$1" "$2"; }
 
-for f in tests/cases/*.hkb; do
+for f in tests/cases/*.hkb examples/*.hkb; do
   [ -e "$f" ] || continue
   name=$(basename "$f" .hkb)
   want=$(sed -n 's,^// exit: *\([0-9]*\).*,\1,p' "$f" | head -1)
