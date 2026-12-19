@@ -1,0 +1,22 @@
+// out: 2
+// out: 2147483647
+// out: -2147483648
+// out: 0
+// out: 255
+import "std/io"
+
+type Handler = fn(i64) -> i64
+
+fn inc(x: i64) -> i64 { return x + 1 }
+
+fn main() {
+    var h: Handler = inc
+    io.println_int(h(1))
+    var big = 1.0e30
+    var small = -1.0e30
+    var nan = 0.0 / 0.0
+    io.println_int((big as i32) as i64)
+    io.println_int((small as i32) as i64)
+    io.println_int((nan as i32) as i64)
+    io.println_int((300.5 as u8) as i64)
+}
