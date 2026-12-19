@@ -1,0 +1,36 @@
+// out: 10
+// out: 16
+// out: 30
+// out: 4
+// out: 1
+import "std/io"
+
+struct Board { cells: [3][4]i64 }
+
+fn total(b: *Board) -> i64 {
+    var t: i64 = 0
+    for r in 0..3 {
+        for c in 0..4 { t += b.cells[r][c] }
+    }
+    return t
+}
+
+fn row_sum(row: [4]i64) -> i64 {
+    var t: i64 = 0
+    for x in row { t += x }
+    return t
+}
+
+fn main() {
+    var b: Board
+    for r in 0..3 {
+        for c in 0..4 { b.cells[r][c] = r + c }
+    }
+    io.println_int(row_sum(b.cells[1]))
+    io.println_int(row_sum(b.cells[2]) + 2 + 0)
+    io.println_int(total(&b))
+    copy := b
+    copy.cells[0][0] = 100
+    io.println_int(len(b.cells[0]))
+    io.println_int((b.cells[0][0] == 0) as i64)
+}
