@@ -1,0 +1,30 @@
+// out: 1
+// out: 2
+// out: Fizz
+// out: 4
+// out: Buzz
+// out: Fizz
+// out: 7
+// out: 8
+// out: Fizz
+// out: Buzz
+// out: 11
+// out: Fizz
+// out: 13
+// out: 14
+// out: FizzBuzz
+import "std/io"
+
+fn main() {
+    for i in 1..=15 {
+        if i % 15 == 0 {
+            io.println("FizzBuzz")
+        } else if i % 3 == 0 {
+            io.println("Fizz")
+        } else if i % 5 == 0 {
+            io.println("Buzz")
+        } else {
+            io.println_int(i)
+        }
+    }
+}
