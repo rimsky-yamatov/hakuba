@@ -1,0 +1,78 @@
+// std/sort - in-place sorting and searching for integer and float slices.
+
+fn swap(xs: []i64, i: i64, j: i64) {
+    t := xs[i]
+    xs[i] = xs[j]
+    xs[j] = t
+}
+
+fn insertion(xs: []i64) {
+    for i in 1..xs.len {
+        v := xs[i]
+        var j = i - 1
+        for j >= 0 && xs[j] > v {
+            xs[j + 1] = xs[j]
+            j -= 1
+        }
+        xs[j + 1] = v
+    }
+}
+
+// Quicksort with median-of-three pivots; short ranges use insertion sort.
+fn i64s(xs: []i64) {
+    if xs.len <= 12 {
+        insertion(xs)
+        return
+    }
+    last := xs.len - 1
+    mid := last / 2
+    if xs[mid] < xs[0] { swap(xs, mid, 0) }
+    if xs[last] < xs[0] { swap(xs, last, 0) }
+    if xs[last] < xs[mid] { swap(xs, last, mid) }
+    swap(xs, mid, last - 1)
+    pivot := xs[last - 1]
+    var i: i64 = 0
+    var j = last - 1
+    for {
+        i += 1
+        for xs[i] < pivot { i += 1 }
+        j -= 1
+        for xs[j] > pivot { j -= 1 }
+        if i >= j { break }
+        swap(xs, i, j)
+    }
+    swap(xs, i, last - 1)
+    i64s(xs[0:i])
+    i64s(xs[i + 1:])
+}
+
+fn is_sorted(xs: []i64) -> bool {
+    for i in 1..xs.len {
+        if xs[i - 1] > xs[i] { return false }
+    }
+    return true
+}
+
+// Index of `want` in a sorted slice, or -1.
+fn search(xs: []i64, want: i64) -> i64 {
+    var lo: i64 = 0
+    var hi = xs.len
+    for lo < hi {
+        mid := lo + (hi - lo) / 2
+        if xs[mid] == want { return mid }
+        if xs[mid] < want { lo = mid + 1 } else { hi = mid }
+    }
+    return -1
+}
+
+fn f64s(xs: []f64) {
+    for i in 1..xs.len {
+        v := xs[i]
+        var j = i - 1
+        for j >= 0 && xs[j] > v {
+            xs[j + 1] = xs[j]
+            j -= 1
+        }
+        xs[j + 1] = v
+    }
+}
