@@ -11,6 +11,13 @@
 static rch_module *M;
 static Mod *CM; /* module whose code is being generated */
 
+/* Globals whose initialiser is not a scalar constant are set up by hk.init. */
+static Sym **init_list;
+static int ninit, capinit;
+static uint32_t init_func_idx;
+static bool have_init;
+
+
 /* ------------------------------------------------------------ blocks, fn */
 
 typedef struct Blk {
@@ -1565,6 +1572,7 @@ static void gen_function(Sym *s) {
       store_scalar(t, rch_v1_slotaddr(B(), l->slot), arg);
     }
   }
+  if (have_init && CM->root && !strcmp(d->name, "main")) rch_v1_call(B(), init_func_idx, NULL, 0);
   gen_block_stmts(&d->body->stmts);
   if (!F.term) {
     if (F.cur->refs > 0) {
@@ -1603,8 +1611,15 @@ static void create_global(Sym *s) {
   s->has_idx = true;
   if (!d->value) return;
   ConstVal c;
-  if (!const_eval(s->mod, d->value, &c) || c.k == CV_NONE || !type_is_scalar(t) || t->k == TY_PTR)
-    hk_error(d->loc, "initialiser of global '%s' must be a scalar constant", d->name);
+  if (!const_eval(s->mod, d->value, &c) || c.k == CV_NONE || !type_is_scalar(t) || t->k == TY_PTR) {
+    /* anything else runs in the generated init function before main */
+    if (ninit == capinit) {
+      capinit = capinit ? capinit * 2 : 8;
+      init_list = xrealloc(init_list, sizeof(Sym *) * (size_t)capinit);
+    }
+    init_list[ninit++] = s;
+    return;
+  }
   if (c.k == CV_BOOL ? t->k != TY_BOOL : (t->k != TY_INT && t->k != TY_FLOAT))
     hk_error(d->loc, "cannot initialise %s with this constant", type_str(t));
   if (c.k == CV_INT && t->k == TY_INT && !is_lit_type(c.ty) && c.ty != t) hk_error(d->loc, "cannot initialise %s with a %s", type_str(t), type_str(c.ty));
@@ -1642,6 +1657,33 @@ static void create_function(Sym *s, Map *externs) {
   }
 }
 
+static void gen_init_function(void) {
+  F.f = rch_v1_func_at(M, init_func_idx);
+  F.cur = NULL;
+  F.bld = NULL;
+  F.term = false;
+  F.ret = ty_void;
+  F.main_void = false;
+  F.has_sret = false;
+  F.nlocals = F.nscopes = F.ndefers = F.nloops = 0;
+  Blk *entry = blk_new(0, NULL);
+  entry->refs = 1;
+  blk_start(entry);
+  scope_push();
+  for (int i = 0; i < ninit; i++) {
+    Sym *s = init_list[i];
+    CM = s->mod;
+    F.loc = s->decl->loc;
+    set_loc(F.loc);
+    Type *t = sym_type(s);
+    Val v = coerce(gen_expr(s->decl->value), t, s->decl->value->loc, "global initialiser");
+    store_val(t, rch_v1_globaladdr(B(), rch_v1_sym_global(s->idx)), v, s->decl->loc);
+  }
+  rch_v1_ret(B(), RCH_NOVAL);
+  F.term = true;
+  F.nscopes = 0;
+}
+
 rch_module *gen_program(ModVec *mods) {
   M = rch_v1_module_new(rch_host_default());
   for (int i = 0; i < mods->n; i++) declare_module(mods->p[i]);
@@ -1662,6 +1704,12 @@ rch_module *gen_program(ModVec *mods) {
       else if (d->k == D_VAR) create_global(lookup_sym(m, d->name));
     }
   }
+  if (ninit) {
+    rch_func *f = rch_v1_func_new(M, "hk.init", rch_v1_sig_new(M, RCH_VOID, NULL, 0), RCH_CC_C);
+    rch_v1_func_set_attrs(f, RCH_VIS_DEFAULT, RCH_LINK_INTERNAL, RCH_DLL_NONE, 0);
+    init_func_idx = rch_v1_func_index(f);
+    have_init = true;
+  }
   for (int i = 0; i < mods->n; i++) {
     CM = mods->p[i];
     for (int j = 0; j < CM->u->decls.n; j++) {
@@ -1669,5 +1717,6 @@ rch_module *gen_program(ModVec *mods) {
       if (d->k == D_FN && !d->is_extern) gen_function(lookup_sym(CM, d->name));
     }
   }
+  if (have_init) gen_init_function();
   return M;
 }
