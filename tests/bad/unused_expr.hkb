@@ -1,0 +1,5 @@
+// error: is not used
+fn main() -> i32 {
+    1 + 2
+    return 0
+}
