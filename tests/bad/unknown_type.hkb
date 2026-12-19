@@ -1,0 +1,5 @@
+// error: unknown type 'Foo'
+fn main() -> i32 {
+    var x: Foo
+    return 0
+}
