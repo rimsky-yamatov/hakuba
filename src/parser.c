@@ -446,7 +446,15 @@ static Stmt *parse_if(Parser *p) {
   Stmt *s = new_stmt(S_IF, kw->loc);
   bool save = p->nostruct;
   p->nostruct = true;
-  s->e = parse_expr(p);
+  Stmt *first = parse_simple(p);
+  if (cur(p)->k == T_SEMI && !cur(p)->autosemi) { /* if init; cond { */
+    next(p);
+    s->init = first;
+    s->e = parse_expr(p);
+  } else {
+    if (first->k != S_EXPR) hk_error(first->loc, "expected a condition");
+    s->e = first->e;
+  }
   p->nostruct = save;
   s->then = parse_block(p);
   if (cur(p)->k == T_SEMI && cur(p)->autosemi && peek_k(p, 1) == K_ELSE) next(p);
