@@ -1,0 +1,2 @@
+// error: undefined name 'y'
+fn main() -> i32 { return y }
