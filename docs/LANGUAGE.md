@@ -249,6 +249,18 @@ case x > 0: ...
 There is no fall-through. Case values must be distinct constants. `break`
 leaves the switch; `continue` refers to the enclosing loop.
 
+**Labels** name a `for` or `switch` so that `break` and `continue` can reach an
+outer statement:
+
+```
+outer: for i in 0..n {
+    for j in 0..n {
+        if done(i, j) { break outer }
+        if skip(i, j) { continue outer }
+    }
+}
+```
+
 **break / continue / return** behave as usual; `return a, b` returns a tuple.
 
 **defer:**
