@@ -45,6 +45,8 @@ static const char *tok_names[T_COUNT] = {
   [T_DIV_ASSIGN] = "'/='", [T_REM_ASSIGN] = "'%='", [T_AND_ASSIGN] = "'&='",
   [T_OR_ASSIGN] = "'|='", [T_XOR_ASSIGN] = "'^='", [T_SHL_ASSIGN] = "'<<='",
   [T_SHR_ASSIGN] = "'>>='",
+  [T_PLUSW_ASSIGN] = "'+%='", [T_MINUSW_ASSIGN] = "'-%='", [T_STARW_ASSIGN] = "'*%='",
+  [T_PLUSS_ASSIGN] = "'+|='", [T_MINUSS_ASSIGN] = "'-|='", [T_STARS_ASSIGN] = "'*|='",
 };
 
 const char *tok_name(Tok k) { return tok_names[k] ? tok_names[k] : "?"; }
@@ -250,6 +252,8 @@ static bool lex_skip_space(Lex *l) {
 /* Operators and punctuation, longest match first. */
 static const struct { const char *s; Tok k; } puncts[] = {
   {"<<=", T_SHL_ASSIGN}, {">>=", T_SHR_ASSIGN}, {"...", T_ELLIPSIS},
+  {"+%=", T_PLUSW_ASSIGN}, {"-%=", T_MINUSW_ASSIGN}, {"*%=", T_STARW_ASSIGN},
+  {"+|=", T_PLUSS_ASSIGN}, {"-|=", T_MINUSS_ASSIGN}, {"*|=", T_STARS_ASSIGN},
   {"..=", T_DOTDOTEQ}, {"..", T_DOTDOT},
   {"->", T_ARROW}, {":=", T_DEFINE}, {"<<", T_SHL}, {">>", T_SHR},
   {"&&", T_ANDAND}, {"||", T_OROR}, {"==", T_EQ}, {"!=", T_NE}, {"<=", T_LE},
