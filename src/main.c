@@ -32,6 +32,8 @@ static void usage(FILE *f) {
           "                     program output is not shown)\n"
           "  --no-overflow-check  wrap on integer overflow instead of trapping\n"
           "  --no-bounds-check    do not check array and slice indices\n"
+          "  --link FILE        link another module in: .hkb is not allowed here, but .c (compiled\n"
+          "                     with rcc), .rchb and .rcht files are. Repeatable.\n"
           "  --kernel           freestanding object flags (no unwind, no debug info)\n"
           "  -g0                no debug line tables\n"
           "  --std DIR          read the standard library from DIR\n"
@@ -55,8 +57,12 @@ static void print_diags(const char *file, rch_diag_list *dl) {
   }
 }
 
+#define MAX_LINKS 64
+
 typedef struct Cli {
   const char *cmd, *in, *out, *target, *preset, *emit, *fmt;
+  const char *links[MAX_LINKS];
+  int nlinks;
   bool interp;
   unsigned copts;
   int prog_argc;
@@ -146,6 +152,93 @@ static int build_native(rch_module *m, Cli *c, const char *out, bool exe) {
   return rc;
 }
 
+static bool has_suffix(const char *s, const char *suf) {
+  size_t a = strlen(s), b = strlen(suf);
+  return a >= b && !strcmp(s + a - b, suf);
+}
+
+/* Finds the rcc binary: $HAKUBA_RCC, next to this executable, in the submodule, or on PATH. */
+static char *find_rcc(const char *argv0) {
+  const char *env = getenv("HAKUBA_RCC");
+  if (env) return xstrdup(env);
+  char self[4096];
+  ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+  if (n > 0) {
+    self[n] = 0;
+    char *slash = strrchr(self, '/');
+    if (slash) {
+      *slash = 0;
+      const char *rel[] = {"%s/rcc", "%s/../third_party/rcc/build/rcc"};
+      for (int i = 0; i < 2; i++) {
+        char *cand = xasprintf(rel[i], self);
+        if (access(cand, X_OK) == 0) return cand;
+      }
+    }
+  }
+  (void)argv0;
+  return xstrdup("rcc");
+}
+
+static rch_module *load_ir_file(const char *path, bool text) {
+  size_t len;
+  char *buf = read_file(path, &len);
+  if (!buf) { fprintf(stderr, "hakuba: cannot read %s\n", path); exit(1); }
+  rch_diag_list *dl = NULL;
+  rch_module *m = text ? rch_v1_text_parse(rch_host_default(), buf, len, &dl)
+                       : rch_v1_module_load_ex(rch_host_default(), buf, len, &dl);
+  if (!m) {
+    print_diags(path, dl);
+    fprintf(stderr, "hakuba: cannot load %s\n", path);
+    exit(1);
+  }
+  rch_v1_diag_free(dl);
+  return m;
+}
+
+/* Brings in every --link input and merges it with the Hakuba module. */
+static rch_module *link_inputs(rch_module *m, Cli *c, const char *argv0) {
+  if (!c->nlinks) return m;
+  rch_module *mods[MAX_LINKS + 1];
+  int n = 0;
+  mods[n++] = m;
+  for (int i = 0; i < c->nlinks; i++) {
+    const char *f = c->links[i];
+    if (has_suffix(f, ".c")) {
+      char tmpl[] = "/tmp/hakuba-c-XXXXXX";
+      int fd = mkstemp(tmpl);
+      if (fd < 0) { perror("hakuba: mkstemp"); exit(1); }
+      close(fd);
+      char *rcc = find_rcc(argv0);
+      char *cmd = xasprintf("\"%s\" -c \"%s\" -emit-rchb -o \"%s\"", rcc, f, tmpl);
+      if (system(cmd) != 0) {
+        fprintf(stderr, "hakuba: rcc failed on %s (set HAKUBA_RCC, or build third_party/rcc)\n", f);
+        unlink(tmpl);
+        exit(1);
+      }
+      mods[n++] = load_ir_file(tmpl, false);
+      unlink(tmpl);
+    } else if (has_suffix(f, ".rchb")) {
+      mods[n++] = load_ir_file(f, false);
+    } else if (has_suffix(f, ".rcht")) {
+      mods[n++] = load_ir_file(f, true);
+    } else {
+      fprintf(stderr, "hakuba: don't know how to link %s (expected .c, .rchb or .rcht)\n", f);
+      exit(2);
+    }
+  }
+  rch_module *out = NULL;
+  rch_diag_list *dl = NULL;
+  if (rch_v1_link_modules(mods, (size_t)n, &out, &dl) != RCH_OK) {
+    for (size_t k = 0; dl && k < rch_v1_diag_count(dl); k++)
+      fprintf(stderr, "link: %s: %s\n", rch_v1_diag_code(dl, k), rch_v1_diag_message(dl, k));
+    rch_v1_diag_free(dl);
+    exit(1);
+  }
+  rch_v1_diag_free(dl);
+  for (int k = 0; k < n; k++) rch_v1_module_free(mods[k]);
+  return out;
+}
+
 int main(int argc, char **argv) {
   Cli c = {0};
   c.target = HOST_TARGET;
@@ -170,6 +263,10 @@ int main(int argc, char **argv) {
     else if (!strcmp(a, "-F") && i + 1 < argc) c.fmt = argv[++i];
     else if (!strcmp(a, "--emit") && i + 1 < argc) c.emit = argv[++i];
     else if (!strcmp(a, "--std") && i + 1 < argc) opts.std_dir = argv[++i];
+    else if (!strcmp(a, "--link") && i + 1 < argc) {
+      if (c.nlinks == MAX_LINKS) { fprintf(stderr, "hakuba: too many --link inputs\n"); return 2; }
+      c.links[c.nlinks++] = argv[++i];
+    }
     else if (!strcmp(a, "--interp")) c.interp = true;
     else if (!strcmp(a, "--no-overflow-check")) opts.checked = false;
     else if (!strcmp(a, "--no-bounds-check")) opts.bounds = false;
@@ -183,6 +280,7 @@ int main(int argc, char **argv) {
 
   rch_module *m = compile_source(c.in);
   if (!strcmp(c.cmd, "check")) return 0;
+  m = link_inputs(m, &c, argv[0]);
 
   if (!strcmp(c.cmd, "run")) {
     if (c.interp) return run_interp(m, &c);
