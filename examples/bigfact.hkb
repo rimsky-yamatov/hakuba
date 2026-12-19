@@ -1,0 +1,53 @@
+// Factorials with arbitrary precision, using base 10^9 limbs in a fixed array.
+// out: 30! = 265252859812191058636308480000000
+// out: 50! = 30414093201713378043612608166064768844377641568960512000000000000
+import "std/io"
+
+const limbs = 16
+const base: u64 = 1000000000
+
+struct Big { n: i64; d: [limbs]u64 }
+
+fn mul_small(b: *Big, m: u64) {
+    var carry: u64 = 0
+    for i in 0..b.n {
+        v := b.d[i] * m + carry
+        b.d[i] = v % base
+        carry = v / base
+    }
+    for carry > 0 {
+        b.d[b.n] = carry % base
+        carry /= base
+        b.n += 1
+    }
+}
+
+fn print_big(b: *Big) {
+    io.print_uint(b.d[b.n - 1])
+    var i = b.n - 2
+    for i >= 0 {
+        v := b.d[i]
+        var scale: u64 = base / 10
+        for scale > 0 {
+            io.print_uint(v / scale % 10)
+            scale /= 10
+        }
+        i -= 1
+    }
+}
+
+fn factorial(n: u64) {
+    var b: Big
+    b.n = 1
+    b.d[0] = 1
+    for k in 2..=n { mul_small(&b, k) }
+    io.print_uint(n)
+    io.print("! = ")
+    print_big(&b)
+    io.println("")
+}
+
+fn main() {
+    factorial(30)
+    factorial(50)
+}
