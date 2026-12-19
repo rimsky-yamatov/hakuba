@@ -52,10 +52,10 @@ typedef enum Tok {
   /* keywords */
   K_FN, K_VAR, K_LET, K_CONST, K_STRUCT, K_ENUM, K_TYPE, K_IF, K_ELSE, K_FOR,
   K_BREAK, K_CONTINUE, K_RETURN, K_EXTERN, K_IMPORT, K_DEFER, K_SWITCH,
-  K_CASE, K_DEFAULT, K_AS, K_TRUE, K_FALSE, K_NIL, K_SIZEOF, K_ALIGNOF,
+  K_CASE, K_DEFAULT, K_AS, K_TRUE, K_FALSE, K_NIL, K_SIZEOF, K_ALIGNOF, K_IN,
   /* punctuation */
   T_LPAREN, T_RPAREN, T_LBRACE, T_RBRACE, T_LBRACK, T_RBRACK, T_COMMA,
-  T_COLON, T_DOT, T_ELLIPSIS, T_ARROW, T_ASSIGN, T_DEFINE,
+  T_COLON, T_DOT, T_DOTDOT, T_DOTDOTEQ, T_ELLIPSIS, T_ARROW, T_ASSIGN, T_DEFINE,
   /* operators */
   T_PLUS, T_MINUS, T_STAR, T_SLASH, T_PERCENT, T_AMP, T_PIPE, T_CARET,
   T_TILDE, T_BANG, T_SHL, T_SHR, T_ANDAND, T_OROR, T_EQ, T_NE, T_LT, T_LE,
@@ -133,7 +133,7 @@ struct Expr {
 
 typedef enum {
   S_EXPR, S_VAR, S_ASSIGN, S_IF, S_FOR, S_BREAK, S_CONTINUE, S_RETURN,
-  S_BLOCK, S_DEFER, S_SWITCH, S_CONST
+  S_BLOCK, S_DEFER, S_SWITCH, S_CONST, S_RANGE
 } StmtKind;
 
 typedef struct SwitchCase {
@@ -147,7 +147,8 @@ typedef struct { SwitchCase *p; int n, cap; } SwitchCaseVec;
 struct Stmt {
   StmtKind k;
   Loc loc;
-  const char *name;   /* S_VAR / S_CONST */
+  const char *name;   /* S_VAR / S_CONST; S_RANGE: element (or index) variable */
+  const char *name2;  /* S_RANGE: element variable when an index is also bound */
   TypeExpr *type;     /* S_VAR / S_CONST: optional declared type */
   bool is_let;        /* S_VAR: immutable */
   Expr *e;            /* S_EXPR, S_VAR/S_CONST init, S_RETURN value, S_DEFER call, S_SWITCH tag, S_IF/S_FOR cond, S_ASSIGN lhs */

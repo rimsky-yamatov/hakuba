@@ -16,7 +16,7 @@ static const struct { const char *s; Tok k; } keywords[] = {
   {"import", K_IMPORT}, {"defer", K_DEFER}, {"switch", K_SWITCH},
   {"case", K_CASE}, {"default", K_DEFAULT}, {"as", K_AS}, {"true", K_TRUE},
   {"false", K_FALSE}, {"nil", K_NIL}, {"sizeof", K_SIZEOF},
-  {"alignof", K_ALIGNOF},
+  {"alignof", K_ALIGNOF}, {"in", K_IN},
 };
 
 static const char *tok_names[T_COUNT] = {
@@ -29,7 +29,8 @@ static const char *tok_names[T_COUNT] = {
   [K_EXTERN] = "'extern'", [K_IMPORT] = "'import'", [K_DEFER] = "'defer'",
   [K_SWITCH] = "'switch'", [K_CASE] = "'case'", [K_DEFAULT] = "'default'",
   [K_AS] = "'as'", [K_TRUE] = "'true'", [K_FALSE] = "'false'", [K_NIL] = "'nil'",
-  [K_SIZEOF] = "'sizeof'", [K_ALIGNOF] = "'alignof'",
+  [K_SIZEOF] = "'sizeof'", [K_ALIGNOF] = "'alignof'", [K_IN] = "'in'",
+  [T_DOTDOT] = "'..'", [T_DOTDOTEQ] = "'..='",
   [T_LPAREN] = "'('", [T_RPAREN] = "')'", [T_LBRACE] = "'{'", [T_RBRACE] = "'}'",
   [T_LBRACK] = "'['", [T_RBRACK] = "']'", [T_COMMA] = "','", [T_COLON] = "':'",
   [T_DOT] = "'.'", [T_ELLIPSIS] = "'...'", [T_ARROW] = "'->'", [T_ASSIGN] = "'='",
@@ -249,6 +250,7 @@ static bool lex_skip_space(Lex *l) {
 /* Operators and punctuation, longest match first. */
 static const struct { const char *s; Tok k; } puncts[] = {
   {"<<=", T_SHL_ASSIGN}, {">>=", T_SHR_ASSIGN}, {"...", T_ELLIPSIS},
+  {"..=", T_DOTDOTEQ}, {"..", T_DOTDOT},
   {"->", T_ARROW}, {":=", T_DEFINE}, {"<<", T_SHL}, {">>", T_SHR},
   {"&&", T_ANDAND}, {"||", T_OROR}, {"==", T_EQ}, {"!=", T_NE}, {"<=", T_LE},
   {">=", T_GE}, {"+%", T_PLUSW}, {"-%", T_MINUSW}, {"*%", T_STARW},
