@@ -28,7 +28,8 @@ static void usage(FILE *f) {
           "                     x86_64-macos, aarch64-macos, ...   (default: %s)\n"
           "  --emit KIND        exe | obj | rcht | rchb  (default: exe)\n"
           "  -P PRESET          optimisation pipeline: O0, FAST, FULL (default FULL)\n"
-          "  --interp           run: use the reference interpreter instead of native code\n"
+          "  --interp           run: use the reference interpreter (detects undefined behaviour;\n"
+          "                     program output is not shown)\n"
           "  --no-overflow-check  wrap on integer overflow instead of trapping\n"
           "  --no-bounds-check    do not check array and slice indices\n"
           "  --kernel           freestanding object flags (no unwind, no debug info)\n"
@@ -93,10 +94,11 @@ static int emit_ir(rch_module *m, const char *out, bool binary) {
   return st == RCH_OK ? 0 : 1;
 }
 
+/* The interpreter keeps its own memory regions, so pointer arguments are not
+ * host addresses: output cannot be forwarded. rt_write only reports success. */
 static uint64_t ext_write(void *ctx, const uint64_t *a, size_t n) {
   (void)ctx;
-  (void)n;
-  return (uint64_t)write((int)a[0], (const void *)(uintptr_t)a[1], (size_t)a[2]);
+  return n >= 3 ? a[2] : 0;
 }
 
 static int run_interp(rch_module *m, Cli *c) {
