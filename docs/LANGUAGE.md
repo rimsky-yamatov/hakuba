@@ -302,7 +302,7 @@ Floats support `+ - * /` and the comparisons; `x != x` is true for NaN.
 ### Conversions
 
 `e as T` converts between integers (truncate or extend), integers and floats
-(float to integer rounds toward zero and saturates), `f32` and `f64`, `bool`
+(float to integer rounds toward zero, saturates at the limits of the target type, and turns NaN into 0), `f32` and `f64`, `bool`
 to an integer, pointers (any pointer type to any other), pointers and 64-bit
 integers, and function pointers and pointers. There is no integer to `bool`
 conversion: write `x != 0`.
