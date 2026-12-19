@@ -1,0 +1,9 @@
+// out: fine
+import "std/io"
+import "std/assert"
+
+fn main() {
+    assert.assert(1 + 1 == 2, "math works")
+    assert.assert_eq(6 * 7, 42, "answer")
+    io.println("fine")
+}

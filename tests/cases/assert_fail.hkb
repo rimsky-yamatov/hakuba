@@ -1,0 +1,6 @@
+// exit: 132
+import "std/assert"
+
+fn main() {
+    assert.assert(false, "boom")
+}
