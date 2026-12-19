@@ -1,0 +1,67 @@
+// Conway's Game of Life: a glider moves one cell diagonally every four steps.
+// out: .#......
+// out: ..#.....
+// out: ###.....
+// out: ........
+// out: ........
+// out: ........
+// out: ........
+// out: ........
+// out: ........
+// out: ..#.....
+// out: ...#....
+// out: .###....
+// out: ........
+// out: ........
+// out: ........
+// out: ........
+import "std/io"
+
+const n = 8
+
+struct Grid { cells: [64]bool }
+
+fn alive(g: *Grid, r: i64, c: i64) -> bool {
+    rr := (r + n) % n
+    cc := (c + n) % n
+    return g.cells[rr * n + cc]
+}
+
+fn step(g: Grid) -> Grid {
+    var out: Grid
+    for r in 0..n {
+        for c in 0..n {
+            var k: i64 = 0
+            for dr in -1..=1 {
+                for dc in -1..=1 {
+                    if (dr != 0 || dc != 0) && alive(&g, r + dr, c + dc) { k += 1 }
+                }
+            }
+            out.cells[r * n + c] = k == 3 || (k == 2 && alive(&g, r, c))
+        }
+    }
+    return out
+}
+
+fn show(g: *Grid) {
+    for r in 0..n {
+        var line: [8]u8
+        for c in 0..n {
+            if alive(g, r, c) { line[c] = '#' } else { line[c] = '.' }
+        }
+        io.write(1, line[:])
+        io.println("")
+    }
+}
+
+fn main() {
+    var g: Grid
+    g.cells[1] = true
+    g.cells[10] = true
+    g.cells[16] = true
+    g.cells[17] = true
+    g.cells[18] = true
+    show(&g)
+    for i in 0..4 { g = step(g) }
+    show(&g)
+}
