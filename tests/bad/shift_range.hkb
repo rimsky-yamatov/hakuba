@@ -1,0 +1,5 @@
+// error: shift count out of range
+fn main() -> i32 {
+    var x: u8 = 1
+    return (x << 9) as i32
+}
