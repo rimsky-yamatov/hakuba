@@ -1,0 +1,19 @@
+// std/os - process level helpers.
+
+import "std/io"
+
+// Views a NUL-terminated C string as a byte slice (without the terminator).
+fn cstr(p: *u8) -> []u8 {
+    var n: i64 = 0
+    for p[n] != 0 { n += 1 }
+    return slice(p, n)
+}
+
+// The i-th command line argument (0 is the program name).
+fn arg(argv: **u8, i: i32) -> []u8 {
+    return cstr(argv[i])
+}
+
+fn exit(code: i64) {
+    io.exit(code)
+}
