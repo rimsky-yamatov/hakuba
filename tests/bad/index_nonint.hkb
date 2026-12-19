@@ -1,0 +1,5 @@
+// error: index must be an integer
+fn main() -> i32 {
+    var a: [3]i64
+    return a[1.5] as i32
+}
