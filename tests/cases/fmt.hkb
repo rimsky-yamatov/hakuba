@@ -1,0 +1,23 @@
+// out: 3.14
+// out: -2.5
+// out: 0.000
+// out: 10
+// out: nan
+// out: ff
+// out: deadbeef
+// out: 1.00
+import "std/io"
+import "std/fmt"
+
+fn main() {
+    fmt.println_f64(3.14159, 2)
+    fmt.println_f64(-2.5, 1)
+    fmt.println_f64(0.0, 3)
+    fmt.println_f64(9.6, 0)
+    fmt.println_f64(0.0 / 0.0, 2)
+    fmt.print_hex(255)
+    io.println("")
+    fmt.print_hex(0xdeadbeef)
+    io.println("")
+    fmt.println_f64(0.999, 2)
+}
