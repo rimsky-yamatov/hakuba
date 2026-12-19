@@ -1,0 +1,7 @@
+// error: has no field or method 'nope'
+struct P { x: i64 }
+fn main() -> i32 {
+    p := P{ x: 1 }
+    p.nope()
+    return 0
+}
