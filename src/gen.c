@@ -675,7 +675,12 @@ static rch_val gen_addr(Expr *e, Type **ty, bool for_write) {
     case E_IDENT: {
       Local *l = find_local(e->name);
       if (l) {
-        if (l->is_const) hk_error(e->loc, "cannot take the address of constant '%s'", e->name);
+        if (l->is_const && l->cv.k == CV_STR && !for_write) { /* indexing or slicing a string constant */
+          Val v = string_value(l->cv.str, (size_t)l->cv.i);
+          *ty = v.ty;
+          return v.v;
+        }
+        if (l->is_const) hk_error(e->loc, for_write ? "cannot modify constant '%s'" : "cannot take the address of constant '%s'", e->name);
         if (for_write) check_mutable(e);
         *ty = l->ty;
         return local_addr(l);
@@ -684,6 +689,11 @@ static rch_val gen_addr(Expr *e, Type **ty, bool for_write) {
       if (s && s->k == SYM_GLOBAL) {
         *ty = sym_type(s);
         return rch_v1_globaladdr(B(), rch_v1_sym_global(s->idx));
+      }
+      if (s && s->k == SYM_CONST && !for_write && (sym_type(s), s->cv.k == CV_STR)) {
+        Val v = string_value(s->cv.str, (size_t)s->cv.i);
+        *ty = v.ty;
+        return v.v;
       }
       if (!s) hk_error(e->loc, "undefined name '%s'", e->name);
       if (s->k == SYM_CONST) hk_error(e->loc, for_write ? "cannot modify constant '%s'" : "cannot take the address of constant '%s'", e->name);
