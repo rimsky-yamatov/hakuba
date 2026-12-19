@@ -809,6 +809,17 @@ static Val gen_builtin(Expr *e, const char *name, bool *handled) {
     if (t->k == TY_SLICE) return v_reg(ty_i64, load_scalar(ty_i64, ptr_off(v.v, 8)));
     hk_error(loc, "len needs a slice or an array, not %s", type_str(t));
   }
+  if (!strcmp(name, "slice")) { /* slice(p, n): a slice over n elements at p */
+    if (a->n != 2) hk_error(loc, "slice takes a pointer and a length");
+    Val p = gen_expr(a->p[0]);
+    if (p.ty->k != TY_PTR || p.ty->elem == ty_void) hk_error(a->p[0]->loc, "slice needs a typed pointer, not %s", type_str(p.ty));
+    Val n = coerce(gen_expr(a->p[1]), ty_i64, a->p[1]->loc, "slice length");
+    Type *st = type_slice(complete(p.ty->elem));
+    rch_val s = temp_addr(st);
+    store_scalar(p.ty, s, reg_of(p, loc));
+    store_scalar(ty_i64, ptr_off(s, 8), reg_of(n, loc));
+    return v_mem(st, s);
+  }
   if (!strcmp(name, "trap") || !strcmp(name, "unreachable")) {
     if (a->n != 0) hk_error(loc, "%s takes no arguments", name);
     rch_builder *b = B();
