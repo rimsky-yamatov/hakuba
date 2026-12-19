@@ -151,6 +151,17 @@ void declare_module(Mod *m) {
       case D_IMPORT:
         break;
       case D_FN:
+        if (d->recv) { /* methods live under "Type.name" in the module's namespace */
+          TypeExpr *rt = d->recv->k == TE_PTR ? d->recv->elem : d->recv;
+          if (rt->k != TE_NAME || rt->mod) hk_error(d->loc, "a method receiver must be T or *T for a type T of this module");
+          Decl tmp = *d;
+          tmp.name = xasprintf("%s.%s", rt->name, d->name);
+          s = new_sym(m, &tmp, SYM_FN);
+          s->decl = d;
+          s->name = tmp.name;
+          s->ir_name = mangle(m, tmp.name);
+          break;
+        }
         s = new_sym(m, d, SYM_FN);
         if (d->is_extern) {
           Sym *prev = map_get(&extern_syms, d->name);
@@ -186,6 +197,15 @@ void declare_module(Mod *m) {
 }
 
 Sym *lookup_sym(Mod *m, const char *name) { return map_get(&m->syms, name); }
+
+/* The symbol a function declaration introduced (methods are keyed "Type.name"). */
+Sym *decl_sym(Mod *m, Decl *d) {
+  if (d->recv) {
+    TypeExpr *rt = d->recv->k == TE_PTR ? d->recv->elem : d->recv;
+    return map_get(&m->syms, xasprintf("%s.%s", rt->name, d->name));
+  }
+  return map_get(&m->syms, d->name);
+}
 
 /* Resolves `mod.name` / `name` to a symbol of module m, or NULL. */
 static Sym *find_sym(Mod *m, const char *qual, const char *name) {
