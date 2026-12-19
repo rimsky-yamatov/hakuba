@@ -18,5 +18,9 @@ jobs:
           make -j"$(nproc)" rcc
       - name: Tests (native and reference interpreter)
         run: HK_INTERP=1 HK=build/hakuba tests/run.sh
+      - name: Tests with the other optimisation pipelines
+        run: |
+          HK_PRESET=O0 HK=build/hakuba tests/run.sh
+          HK_PRESET=FAST HK=build/hakuba tests/run.sh
       - name: Cross-compilation matrix
         run: HK=build/hakuba tests/targets.sh
