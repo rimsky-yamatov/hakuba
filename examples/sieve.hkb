@@ -1,0 +1,21 @@
+// Sieve of Eratosthenes: counts the primes below one million.
+// out: 78498
+import "std/io"
+
+const limit = 1000000
+
+var composite: [limit]bool
+
+fn main() {
+    var count: i64 = 0
+    for i in 2..limit {
+        if composite[i] { continue }
+        count += 1
+        var j = i * i
+        for j < limit {
+            composite[j] = true
+            j += i
+        }
+    }
+    io.println_int(count)
+}
