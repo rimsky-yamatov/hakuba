@@ -1,0 +1,43 @@
+// out: 5180492295206395165
+// out: 12380297144915551517
+// out: 13389498078930870103
+// out: 1
+// out: 1
+// out: 1
+// out: 10
+import "std/io"
+import "std/rand"
+
+fn main() {
+    var r = rand.new(1)
+    io.print_uint(r.next())
+    io.println("")
+    io.print_uint(r.next())
+    io.println("")
+    io.print_uint(r.next())
+    io.println("")
+    var ok = true
+    var s = rand.new(42)
+    for i in 0..1000 {
+        v := s.below(7)
+        if v >= 7 { ok = false }
+    }
+    io.println_int(ok as i64)
+    ok = true
+    for i in 0..1000 {
+        f := s.float()
+        if f < 0.0 || f >= 1.0 { ok = false }
+    }
+    io.println_int(ok as i64)
+    ok = true
+    for i in 0..1000 {
+        v := s.between(-5, 5)
+        if v < -5 || v > 5 { ok = false }
+    }
+    io.println_int(ok as i64)
+    var xs = [10]i64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}
+    s.shuffle(xs[:])
+    var sum: i64 = 0
+    for x in xs { sum += x }
+    io.println_int(sum - 35)
+}
