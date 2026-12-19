@@ -1,0 +1,53 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Hakuba",
+  "scopeName": "source.hakuba",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#functions" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.double-slash.hakuba", "match": "//.*$" },
+        { "name": "comment.block.hakuba", "begin": "/\\*", "end": "\\*/" }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        { "name": "string.quoted.double.hakuba", "begin": "\"", "end": "\"",
+          "patterns": [{ "name": "constant.character.escape.hakuba", "match": "\\\\([ntr0\\\\'\"abfve]|x[0-9a-fA-F]{2})" }] },
+        { "name": "string.quoted.single.hakuba", "begin": "'", "end": "'",
+          "patterns": [{ "name": "constant.character.escape.hakuba", "match": "\\\\([ntr0\\\\'\"abfve]|x[0-9a-fA-F]{2})" }] }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.float.hakuba", "match": "\\b\\d[\\d_]*(\\.\\d[\\d_]*([eE][+-]?\\d+)?|[eE][+-]?\\d+)\\b" },
+        { "name": "constant.numeric.integer.hakuba", "match": "\\b(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\\d[\\d_]*)\\b" }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        { "name": "keyword.control.hakuba", "match": "\\b(if|else|for|in|break|continue|return|switch|case|default|defer)\\b" },
+        { "name": "keyword.other.hakuba", "match": "\\b(fn|var|let|const|struct|enum|type|extern|import|as|sizeof|alignof)\\b" },
+        { "name": "constant.language.hakuba", "match": "\\b(true|false|nil)\\b" }
+      ]
+    },
+    "types": {
+      "patterns": [
+        { "name": "storage.type.hakuba", "match": "\\b(bool|i8|i16|i32|i64|u8|u16|u32|u64|isize|usize|byte|f32|f64|void)\\b" }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        { "name": "support.function.builtin.hakuba", "match": "\\b(len|slice|trap|unreachable|sqrt|fabs|floor|ceil|trunc|round|popcount|clz|ctz|bswap)\\b(?=\\s*\\()" },
+        { "name": "entity.name.function.hakuba", "match": "(?<=\\bfn\\s)\\s*[A-Za-z_][A-Za-z0-9_]*" }
+      ]
+    }
+  }
+}

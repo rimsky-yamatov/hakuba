@@ -1,0 +1,22 @@
+{
+  "name": "hakuba",
+  "displayName": "Hakuba",
+  "description": "Syntax highlighting for the Hakuba programming language",
+  "version": "0.1.0",
+  "publisher": "rimsky-yamatov",
+  "engines": { "vscode": "^1.60.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [{
+      "id": "hakuba",
+      "aliases": ["Hakuba", "hakuba"],
+      "extensions": [".hkb"],
+      "configuration": "./language-configuration.json"
+    }],
+    "grammars": [{
+      "language": "hakuba",
+      "scopeName": "source.hakuba",
+      "path": "./syntaxes/hakuba.tmLanguage.json"
+    }]
+  }
+}
