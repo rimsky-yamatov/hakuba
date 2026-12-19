@@ -1,0 +1,6 @@
+// error: cannot modify constant
+const K = 1
+fn main() -> i32 {
+    K = 2
+    return 0
+}
