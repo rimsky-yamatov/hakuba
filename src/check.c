@@ -414,7 +414,23 @@ bool const_unary(Loc loc, Tok op, ConstVal x, ConstVal *out) {
 
 bool const_cast(ConstVal x, Type *t, ConstVal *out) {
   if (t->k == TY_INT && x.k == CV_INT) { *out = cv_wrap(cv_int(x.i, t), t); return true; }
-  if (t->k == TY_INT && x.k == CV_FLOAT) { *out = cv_wrap(cv_int((int64_t)x.f, t), t); return true; }
+  if (t->k == TY_INT && x.k == CV_FLOAT) { /* like the runtime conversion: truncate, saturate, NaN -> 0 */
+    double f = x.f;
+    int64_t v;
+    if (f != f) v = 0;
+    else if (t->sign) {
+      double hi = t->bits == 64 ? 9223372036854775807.0 : (double)(((int64_t)1 << (t->bits - 1)) - 1);
+      double lo = t->bits == 64 ? -9223372036854775808.0 : -(double)((int64_t)1 << (t->bits - 1));
+      v = f >= hi ? (t->bits == 64 ? INT64_MAX : (int64_t)hi) : f <= lo ? (t->bits == 64 ? INT64_MIN : (int64_t)lo) : (int64_t)f;
+    } else {
+      double hi = t->bits == 64 ? 18446744073709551615.0 : (double)(((int64_t)1 << t->bits) - 1);
+      if (f <= 0) v = 0;
+      else if (f >= hi) v = t->bits == 64 ? (int64_t)UINT64_MAX : (int64_t)hi;
+      else v = (int64_t)(uint64_t)f;
+    }
+    *out = cv_int(v, t);
+    return true;
+  }
   if (t->k == TY_INT && x.k == CV_BOOL) { *out = cv_int(x.i, t); return true; }
   if (t->k == TY_FLOAT && x.k == CV_INT) { *out = cv_flt((double)x.i, t); return true; }
   if (t->k == TY_FLOAT && x.k == CV_FLOAT) { *out = cv_flt(t->bits == 32 ? (double)(float)x.f : x.f, t); return true; }
