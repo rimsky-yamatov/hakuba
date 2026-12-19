@@ -1,0 +1,6 @@
+// error: cannot unpack
+fn f() -> (i64, i64) { return 1, 2 }
+fn main() -> i32 {
+    a, b, c := f()
+    return 0
+}
