@@ -105,6 +105,27 @@ Type *type_struct_new(const char *name, Decl *d, struct Mod *m) {
   return t;
 }
 
+/* A tuple is an anonymous struct with fields _0, _1, ... (interned). */
+Type *type_tuple(Type **elems, int n) {
+  for (int i = 0; i < ninterned; i++) {
+    Type *t = interned[i];
+    if (t->k != TY_STRUCT || t->decl || t->nfields != n || !t->laid_out || !t->name || t->name[0] != '(') continue;
+    bool same = true;
+    for (int j = 0; j < n && same; j++) same = t->fields[j].ty == elems[j];
+    if (same) return t;
+  }
+  Type *t = mk(TY_STRUCT, 0);
+  const char **names = xmalloc(sizeof(char *) * (size_t)n);
+  char *nm = xstrdup("(");
+  for (int i = 0; i < n; i++) {
+    names[i] = xasprintf("_%d", i);
+    nm = xasprintf("%s%s%s", nm, i ? ", " : "", type_str(elems[i]));
+  }
+  t->name = xasprintf("%s)", nm);
+  type_struct_layout(t, elems, names, n);
+  return intern(t);
+}
+
 Type *type_enum_new(const char *name, Type *base) {
   Type *t = mk_int(base->bits, base->sign);
   t->is_enum = true;
