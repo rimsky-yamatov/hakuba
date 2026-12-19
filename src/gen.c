@@ -1276,6 +1276,109 @@ static void gen_for(Stmt *s) {
   scope_pop();
 }
 
+/* Iteration over a numeric range or the elements of an array or slice. */
+static void gen_range(Stmt *s) {
+  scope_push();
+  Blk *head = blk_new(0, NULL), *body = blk_new(0, NULL), *post = blk_new(0, NULL), *end = blk_new(0, NULL);
+  Local *cnt, *lim = NULL;
+  Type *ct;
+  rch_val base = 0;
+  Type *elem = NULL;
+  bool is_slice = false;
+  if (s->op) {
+    Val lo = gen_expr(s->e), hi = gen_expr(s->rhs);
+    unify(&lo, &hi, s->loc, "range");
+    lo = settle(lo, s->loc);
+    hi = settle(hi, s->loc);
+    if (lo.ty != hi.ty || lo.ty->k != TY_INT) hk_error(s->loc, "a range needs two integers of the same type, not %s and %s", type_str(lo.ty), type_str(hi.ty));
+    ct = lo.ty;
+    cnt = add_local(s->loc, ".i", ct);
+    cnt->slot = new_slot(ct);
+    lim = add_local(s->loc, ".n", ct);
+    lim->slot = new_slot(ct);
+    store_scalar(ct, rch_v1_slotaddr(B(), cnt->slot), reg_of(lo, s->loc));
+    store_scalar(ct, rch_v1_slotaddr(B(), lim->slot), reg_of(hi, s->loc));
+  } else {
+    ct = ty_i64;
+    Val c = gen_expr(s->e);
+    if (c.k != V_MEM || (c.ty->k != TY_ARRAY && c.ty->k != TY_SLICE)) hk_error(s->e->loc, "cannot iterate over %s", type_str(c.ty));
+    elem = complete(c.ty->elem);
+    is_slice = c.ty->k == TY_SLICE;
+    cnt = add_local(s->loc, ".i", ct);
+    cnt->slot = new_slot(ct);
+    lim = add_local(s->loc, ".n", ct);
+    lim->slot = new_slot(ct);
+    Local *bp = add_local(s->loc, ".p", ty_i64);
+    bp->slot = new_slot(ty_i64);
+    store_scalar(ct, rch_v1_slotaddr(B(), cnt->slot), iconst(RCH_I64, 0));
+    if (is_slice) {
+      store_scalar(ty_i64, rch_v1_slotaddr(B(), lim->slot), load_scalar(ty_i64, ptr_off(c.v, 8)));
+      store_scalar(type_ptr(elem), rch_v1_slotaddr(B(), bp->slot), load_scalar(type_ptr(elem), c.v));
+    } else {
+      store_scalar(ty_i64, rch_v1_slotaddr(B(), lim->slot), iconst(RCH_I64, c.ty->len));
+      store_scalar(type_ptr(elem), rch_v1_slotaddr(B(), bp->slot), c.v);
+    }
+    base = 0;
+  }
+  (void)base;
+  br(head, NULL, 0);
+  blk_start(head);
+  set_loc(s->loc);
+  rch_val cv = load_scalar(ct, rch_v1_slotaddr(B(), cnt->slot));
+  rch_val lv = load_scalar(ct, rch_v1_slotaddr(B(), lim->slot));
+  bool sgn = ct->sign;
+  rch_op lt = sgn ? RCH_OP_SLT : RCH_OP_ULT, le = sgn ? RCH_OP_SLE : RCH_OP_ULE;
+  rch_val ok = rch_v1_binop(B(), s->op == T_DOTDOTEQ ? le : lt, type_ir(ct), cv, lv);
+  brif(ok, body, end);
+  blk_start(body);
+  push_loop(end, post);
+  scope_push();
+  rch_val cur_i = load_scalar(ct, rch_v1_slotaddr(B(), cnt->slot));
+  if (s->op || !s->name2) {
+    Local *v = add_local(s->loc, s->name, ct);
+    if (!s->op) { /* single name over a collection binds the element */
+      v->ty = elem;
+      v->slot = new_slot(elem);
+      Local *bp = find_local(".p");
+      rch_val p = load_scalar(type_ptr(elem), rch_v1_slotaddr(B(), bp->slot));
+      rch_val off = elem->size == 1 ? cur_i : rch_v1_binop(B(), RCH_OP_MUL, RCH_I64, cur_i, iconst(RCH_I64, elem->size));
+      rch_val ea = rch_v1_ptradd(B(), p, off);
+      store_val(elem, rch_v1_slotaddr(B(), v->slot), load_from(elem, ea), s->loc);
+    } else {
+      v->slot = new_slot(ct);
+      store_scalar(ct, rch_v1_slotaddr(B(), v->slot), cur_i);
+    }
+  } else {
+    Local *iv = add_local(s->loc, s->name, ty_i64);
+    iv->slot = new_slot(ty_i64);
+    store_scalar(ty_i64, rch_v1_slotaddr(B(), iv->slot), cur_i);
+    Local *v = add_local(s->loc, s->name2, elem);
+    v->slot = new_slot(elem);
+    Local *bp = find_local(".p");
+    rch_val p = load_scalar(type_ptr(elem), rch_v1_slotaddr(B(), bp->slot));
+    rch_val off = elem->size == 1 ? cur_i : rch_v1_binop(B(), RCH_OP_MUL, RCH_I64, cur_i, iconst(RCH_I64, elem->size));
+    rch_val ea = rch_v1_ptradd(B(), p, off);
+    store_val(elem, rch_v1_slotaddr(B(), v->slot), load_from(elem, ea), s->loc);
+  }
+  gen_stmt(s->then);
+  scope_pop();
+  F.nloops--;
+  br_open(post);
+  blk_start(post);
+  rch_val c2 = load_scalar(ct, rch_v1_slotaddr(B(), cnt->slot));
+  if (s->op == T_DOTDOTEQ) { /* stop at the last value instead of stepping past it */
+    rch_val l2 = load_scalar(ct, rch_v1_slotaddr(B(), lim->slot));
+    Blk *step = blk_new(0, NULL);
+    brif(rch_v1_binop(B(), RCH_OP_EQ, type_ir(ct), c2, l2), end, step);
+    blk_start(step);
+    c2 = load_scalar(ct, rch_v1_slotaddr(B(), cnt->slot));
+  }
+  store_scalar(ct, rch_v1_slotaddr(B(), cnt->slot), rch_v1_binop(B(), RCH_OP_ADD, type_ir(ct), c2, iconst(type_ir(ct), 1)));
+  br_open(head);
+  blk_start(end);
+  scope_pop();
+}
+
 static void gen_jump(Stmt *s) {
   bool is_break = s->k == S_BREAK;
   for (int i = F.nloops - 1; i >= 0; i--) {
@@ -1385,6 +1488,7 @@ static void gen_stmt(Stmt *s) {
     case S_ASSIGN: gen_assign(s); break;
     case S_IF: gen_if(s); break;
     case S_FOR: gen_for(s); break;
+    case S_RANGE: gen_range(s); break;
     case S_BREAK: case S_CONTINUE: gen_jump(s); break;
     case S_RETURN: gen_return(s); break;
     case S_BLOCK:
