@@ -1,0 +1,23 @@
+// out: 4
+// out: 30
+// out: 3
+// out: hi
+// out: 99
+import "std/io"
+
+struct Cfg { w, h: i64 }
+
+var table: [4]i64 = [4]i64{10, 20, 30, 40}
+var cfg: Cfg = Cfg{ w: 3, h: 4 }
+var greeting: []u8 = "hi"
+var computed: i64 = square(9) + 18
+
+fn square(x: i64) -> i64 { return x * x }
+
+fn main() {
+    io.println_int(cfg.h)
+    io.println_int(table[2])
+    io.println_int(cfg.w)
+    io.println(greeting)
+    io.println_int(computed)
+}
