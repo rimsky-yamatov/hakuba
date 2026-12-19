@@ -1248,6 +1248,12 @@ static Tok assign_base(Tok t) {
     case T_OR_ASSIGN: return T_PIPE;
     case T_XOR_ASSIGN: return T_CARET;
     case T_SHL_ASSIGN: return T_SHL;
+    case T_PLUSW_ASSIGN: return T_PLUSW;
+    case T_MINUSW_ASSIGN: return T_MINUSW;
+    case T_STARW_ASSIGN: return T_STARW;
+    case T_PLUSS_ASSIGN: return T_PLUSS;
+    case T_MINUSS_ASSIGN: return T_MINUSS;
+    case T_STARS_ASSIGN: return T_STARS;
     default: return T_SHR;
   }
 }
