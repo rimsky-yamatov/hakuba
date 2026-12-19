@@ -1,0 +1,31 @@
+// out: 10
+// out: 15
+// out: 6
+// out: 60
+// out: 46
+// out: 4
+import "std/io"
+
+fn main() {
+    var s: i64 = 0
+    for i in 0..5 { s += i }
+    io.println_int(s)
+    s = 0
+    for i in 1..=5 { s += i }
+    io.println_int(s)
+    var a = [3]i64{1, 2, 3}
+    s = 0
+    for x in a { s += x }
+    io.println_int(s)
+    xs := []i64{10, 20, 30}
+    s = 0
+    for x in xs { s += x }
+    io.println_int(s)
+    s = 0
+    for i, x in xs { s += i * x }
+    io.println_int(s / 2 + 6)
+    var n: u8 = 250
+    var c: i64 = 0
+    for k in n..=255 { c += 1 }
+    io.println_int(c - 2)
+}
