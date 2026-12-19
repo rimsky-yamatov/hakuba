@@ -1,0 +1,16 @@
+// out: hello
+// out: 5
+// out: local
+// out: e
+import "std/io"
+
+const greeting = "hello"
+
+fn main() {
+    io.println(greeting)
+    io.println_int(len(greeting))
+    const here = "local"
+    io.println(here)
+    io.write(1, greeting[1:2])
+    io.println("")
+}
