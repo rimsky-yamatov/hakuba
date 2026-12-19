@@ -1,0 +1,5 @@
+// error: overflows i8
+fn main() -> i32 {
+    var x: i8 = 200
+    return 0
+}
