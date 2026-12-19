@@ -1,0 +1,7 @@
+// error: mismatched types i32 and i64
+fn main() -> i32 {
+    var a: i32 = 1
+    var b: i64 = 2
+    c := a + b
+    return 0
+}
