@@ -1,0 +1,55 @@
+// std/rand - a small, fast pseudo random generator (xorshift64*).
+// Not suitable for cryptography.
+
+struct Rng { state: u64 }
+
+// A generator seeded with `seed` (0 is replaced by a fixed non-zero value).
+fn new(seed: u64) -> Rng {
+    var r = Rng{ state: seed }
+    if seed == 0 { r.state = 0x9e3779b97f4a7c15 }
+    return r
+}
+
+fn (r: *Rng) next() -> u64 {
+    var x = r.state
+    x ^= x >> 12
+    x ^= x << 25
+    x ^= x >> 27
+    r.state = x
+    return x *% 2685821657736338717
+}
+
+// Uniform integer in [0, n) for n > 0, without modulo bias.
+fn (r: *Rng) below(n: u64) -> u64 {
+    limit := (0 -% n) % n   // 2^64 mod n: values below it are rejected
+    for {
+        v := r.next()
+        if v >= limit { return v % n }
+    }
+    return 0
+}
+
+// Uniform integer in [lo, hi].
+fn (r: *Rng) between(lo: i64, hi: i64) -> i64 {
+    span := (hi - lo) as u64 + 1
+    return lo + r.below(span) as i64
+}
+
+// Uniform float in [0, 1).
+fn (r: *Rng) float() -> f64 {
+    return (r.next() >> 11) as f64 * (1.0 / 9007199254740992.0)
+}
+
+fn (r: *Rng) coin() -> bool {
+    return r.next() & 1 == 1
+}
+
+// Fisher-Yates shuffle.
+fn (r: *Rng) shuffle(xs: []i64) {
+    for i := xs.len - 1; i > 0; i -= 1 {
+        j := r.below(i as u64 + 1) as i64
+        t := xs[i]
+        xs[i] = xs[j]
+        xs[j] = t
+    }
+}
